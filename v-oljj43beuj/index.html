@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Os meus vinis</title>
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#2340a8">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Vinis">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Archivo:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* Coleção de vinis: tira-se foto à capa e a app diz se o disco já está registado.
+   Tudo fica guardado no próprio telemóvel (IndexedDB). O reconhecimento compara
+   pontos da imagem (ORB + homografia, OpenCV.js) com as fotos já registadas. */
+:root{color-scheme:light dark;--bg:light-dark(#f4f3f0,#0f1220);--card:light-dark(#fff,#191d33);--ink:light-dark(#14172a,#eef0fa);--soft:light-dark(#5b6078,#a3a8c3);--cob:#2340a8;--cob2:light-dark(#1b3290,#3552cc);--pink:#ff5c98;--ok:light-dark(#127a4a,#4fd393);--warn:light-dark(#9a5a00,#ffbf5c);--line:light-dark(#e3e2dd,#2a2f4c)}
+@supports not (color:light-dark(#000,#fff)){:root{--bg:#f4f3f0;--card:#fff;--ink:#14172a;--soft:#5b6078;--cob2:#1b3290;--ok:#127a4a;--warn:#9a5a00;--line:#e3e2dd}@media (prefers-color-scheme:dark){:root{--bg:#0f1220;--card:#191d33;--ink:#eef0fa;--soft:#a3a8c3;--cob2:#3552cc;--ok:#4fd393;--warn:#ffbf5c;--line:#2a2f4c}}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+h1,h2{font-family:"Archivo Black",Archivo,sans-serif;font-weight:400;line-height:1.05;margin:0;text-wrap:balance}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{cursor:pointer}:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+.wrap{max-width:640px;margin:0 auto;padding:0 16px}
+.vh{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.top{background:var(--cob);color:#fff;padding:calc(18px + env(safe-area-inset-top)) 0 0}
+.top h1{font-size:32px}
+.top p{margin:4px 0 14px;color:#cdd6ff;font-size:15px}
+.tabs{display:flex;gap:6px}
+.tabs button{flex:1;min-height:48px;border:0;border-radius:14px 14px 0 0;background:transparent;color:#dfe5ff;font-weight:700}
+.tabs button[aria-selected=true]{background:var(--bg);color:var(--ink)}
+.count{display:inline-block;background:var(--pink);color:#fff;border-radius:99px;padding:0 8px;font-size:13px;margin-left:4px}
+
+.pane{padding:22px 0 calc(40px + env(safe-area-inset-bottom))}
+.disc{display:block;margin:6px auto 0;width:min(74vw,290px);aspect-ratio:1;border-radius:50%;position:relative;cursor:pointer;
+ background:repeating-radial-gradient(circle,#1a1a1f 0 2px,#26262d 2px 4px);box-shadow:0 14px 30px #0004,inset 0 0 0 6px #111;color:#fff}
+.disc::before{content:"";position:absolute;inset:0;border-radius:50%;background:linear-gradient(130deg,#fff3 0,#fff0 35%,#fff0 60%,#fff2 75%,#fff0 90%)}
+.disc .lab{position:absolute;inset:31%;border-radius:50%;background:var(--pink);display:grid;place-items:center;text-align:center;font-weight:700;font-size:15px;line-height:1.15;padding:6px}
+.disc.spin{animation:spin 1.6s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.hint{text-align:center;color:var(--soft);font-size:14px;margin:14px 0 0}
+.quick{display:flex;gap:10px;align-items:center;justify-content:center;margin-top:12px;font-size:15px}
+.quick input{width:22px;height:22px;accent-color:var(--pink)}
+.bar{height:6px;border-radius:9px;background:var(--line);overflow:hidden;margin:14px auto 0;max-width:290px}
+.bar i{display:block;height:100%;width:0;background:var(--pink)}
+.res{margin-top:22px;background:var(--card);border-radius:18px;padding:18px;box-shadow:0 2px 0 var(--line)}
+.res h2{font-size:26px;margin-bottom:6px}
+.res.yes h2{color:var(--ok)}.res.no h2{color:var(--pink)}.res.maybe h2{color:var(--warn)}
+.rec{display:flex;gap:12px;align-items:center;margin-top:12px}
+.rec img,.ph{width:76px;height:76px;border-radius:8px;object-fit:cover;flex:none;background:var(--line)}
+.rec b{display:block}.rec span{color:var(--soft);font-size:14px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.btn{min-height:46px;padding:0 18px;border-radius:12px;border:0;background:var(--cob2);color:#fff;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.btn.alt{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--line)}
+.btn.pk{background:var(--pink)}
+.small{font-size:14px;color:var(--soft);margin:8px 0 0}
+
+.search{display:flex;gap:8px;margin-bottom:14px}
+.search input{flex:1;min-height:48px;border-radius:12px;border:2px solid var(--line);background:var(--card);padding:0 14px}
+.list{display:grid;gap:8px}
+.item{display:flex;gap:12px;align-items:center;background:var(--card);border-radius:14px;padding:10px;border:0;text-align:left;width:100%}
+.item img,.item .ph{width:56px;height:56px}
+.item b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item span{color:var(--soft);font-size:14px}
+.empty{text-align:center;color:var(--soft);padding:30px 10px}
+.letter{font-family:"Archivo Black";color:var(--cob2);margin:12px 4px 2px;font-size:15px}
+.box{margin-top:26px;padding:16px;border-radius:16px;background:var(--card)}
+.box h2{font-size:20px}
+
+.sheet{position:fixed;inset:0;background:#0007;display:flex;align-items:flex-end;justify-content:center;z-index:5}
+.sheet[hidden]{display:none}
+.panel{background:var(--bg);width:100%;max-width:640px;border-radius:22px 22px 0 0;padding:20px 16px calc(20px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto}
+.panel h2{font-size:24px;margin-bottom:12px}
+.f{display:block;margin-bottom:12px;font-weight:600;font-size:14px}
+.f input,.f select,.f textarea{display:block;width:100%;margin-top:4px;min-height:46px;border-radius:10px;border:2px solid var(--line);background:var(--card);padding:8px 12px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;display:flex;gap:12px;align-items:center;z-index:9;max-width:92vw}
+.toast[hidden]{display:none}.toast button{background:none;border:0;color:var(--pink);font-weight:700;min-height:36px}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <h1>Os meus vinis</h1>
+  <p>Fotografa a capa e vê na hora se já está na coleção.</p>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tChk" aria-selected="true">Verificar</button>
+    <button role="tab" id="tCol" aria-selected="false">Coleção <span class="count" id="cnt">0</span></button>
+  </div>
+</div></header>
+
+<main class="wrap">
+<section class="pane" id="pChk">
+  <label class="disc" id="disc" for="cam" aria-label="Fotografar capa"><span class="lab" id="lab">Fotografar capa</span></label>
+  <input type="file" id="cam" accept="image/*" class="vh">
+  <div class="bar" id="bar" hidden><i id="barI"></i></div>
+  <p class="hint" id="hint">Fotografa a capa de frente, a ocupar quase toda a foto.</p>
+  <label class="quick"><input type="checkbox" id="quick"> Registo rápido: guardar logo os discos novos</label>
+  <div id="res"></div>
+</section>
+
+<section class="pane" id="pCol" hidden>
+  <div class="search">
+    <input id="q" type="search" placeholder="Procurar artista ou álbum" aria-label="Procurar">
+    <button class="btn pk" id="add" aria-label="Acrescentar à mão">+</button>
+  </div>
+  <div class="list" id="list"></div>
+  <div class="box">
+    <h2>Cópia de segurança</h2>
+    <p class="small">Os discos ficam guardados só neste telemóvel. De vez em quando, faz uma cópia e guarda-a no Drive ou no iCloud. Se mudares de telemóvel, é com ela que recuperas tudo.</p>
+    <div class="row">
+      <button class="btn" id="exp">Fazer cópia</button>
+      <label class="btn alt" for="imp">Repor de uma cópia</label>
+      <input type="file" id="imp" accept=".json,application/json" class="vh">
+    </div>
+  </div>
+</section>
+</main>
+
+<div class="sheet" id="sheet" hidden>
+  <form class="panel" id="form">
+    <h2 id="fT">Novo disco</h2>
+    <div class="rec" id="fCap"></div>
+    <div class="row" style="margin-top:8px"><label class="btn alt" for="fPic" id="fPicL">Tirar foto da capa</label><input type="file" id="fPic" accept="image/*" class="vh"></div>
+    <p class="small" id="fPicNote"></p>
+    <label class="f" style="margin-top:12px">Artista<input id="fA" autocomplete="off"></label>
+    <label class="f">Álbum<input id="fB" autocomplete="off"></label>
+    <div class="two">
+      <label class="f">Ano<input id="fY" inputmode="numeric" autocomplete="off"></label>
+      <label class="f">Formato<select id="fF"><option>LP</option><option>LP duplo</option><option>Single 7"</option><option>Maxi 12"</option><option>Caixa</option></select></label>
+    </div>
+    <label class="f">Notas<textarea id="fN" rows="2" placeholder="Edição, estado, onde foi comprado…"></textarea></label>
+    <div class="row">
+      <button class="btn" type="submit">Guardar</button>
+      <button class="btn alt" type="button" id="fX">Cancelar</button>
+      <button class="btn alt" type="button" id="fD" style="margin-left:auto;color:var(--pink)">Apagar</button>
+    </div>
+  </form>
+</div>
+<div class="toast" id="toast" hidden><span id="tMsg"></span><button id="tUndo" hidden>Desfazer</button></div>
+
+<script src="core.js"></script>
+<script>
+{
+const SURE=40, MAYBE=20; // pontos coincidentes: ≥40 é o mesmo disco; 20–39 talvez
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const norm=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/^the\s+/,'').replace(/[^a-z0-9]+/g,' ').trim();
+let items=[],editId=null,pend=null,lastDel=null,tTimer,C=null;
+
+/* ---------- armazenamento no telemóvel (IndexedDB) ---------- */
+const idb=new Promise((ok,ko)=>{const r=indexedDB.open('vinis',1);r.onupgradeneeded=()=>r.result.createObjectStore('discos',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)});
+async function tx(mode,fn){const d=await idb;return new Promise((ok,ko)=>{const t=d.transaction('discos',mode),s=t.objectStore('discos');const r=fn(s);t.oncomplete=()=>ok(r&&r.result);t.onerror=()=>ko(t.error)})}
+const dbAll=()=>tx('readonly',s=>s.getAll());
+const dbPut=v=>tx('readwrite',s=>s.put(v));
+const dbDel=id=>tx('readwrite',s=>s.delete(id));
+async function reload(){try{items=await dbAll()||[]}catch{items=[];toast('Não consegui abrir a coleção guardada')}render()}
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch{}
+
+/* ---------- OpenCV (reconhecimento) ---------- */
+let cvScript=null;
+const cvReady=new Promise(ok=>{
+  const s=document.createElement('script');s.src='opencv.js';s.async=true;cvScript=s;
+  s.onload=()=>{const cv=window.cv;const go=()=>{C=vinylCore(cv);ok(true)};
+    if(cv&&cv.Mat)go();else{cv.onRuntimeInitialized=go;const p=setInterval(()=>{if(window.cv&&window.cv.Mat&&!C){clearInterval(p);go()}},200)}};
+  s.onerror=()=>ok(false);document.body.appendChild(s);
+});
+
+function toast(msg,undo){$('tMsg').textContent=msg;$('tUndo').hidden=!undo;$('toast').hidden=false;clearTimeout(tTimer);tTimer=setTimeout(()=>$('toast').hidden=true,undo?6000:3000)}
+
+/* ---------- abas ---------- */
+function tab(c){$('tChk').setAttribute('aria-selected',!c);$('tCol').setAttribute('aria-selected',c);$('pChk').hidden=c;$('pCol').hidden=!c;if(c)render()}
+$('tChk').onclick=()=>tab(false);$('tCol').onclick=()=>tab(true);
+try{$('quick').checked=localStorage.getItem('vinis-rapido')==='1'}catch{}
+$('quick').onchange=()=>{try{localStorage.setItem('vinis-rapido',$('quick').checked?'1':'0')}catch{}};
+
+/* ---------- imagens ---------- */
+async function loadImg(file){const url=URL.createObjectURL(file);try{const im=new Image();im.src=url;await im.decode();return im}finally{setTimeout(()=>URL.revokeObjectURL(url),1000)}}
+function scaled(im,max){const k=Math.min(1,max/Math.max(im.naturalWidth,im.naturalHeight));const c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c}
+function thumb(im){const s=Math.min(im.naturalWidth,im.naturalHeight)*.9,c=document.createElement('canvas');c.width=c.height=200;c.getContext('2d').drawImage(im,(im.naturalWidth-s)/2,(im.naturalHeight-s)/2,s,s,0,0,200,200);return c.toDataURL('image/jpeg',.72)}
+async function readPhoto(file){
+  const im=await loadImg(file);const th=thumb(im);
+  if(!(await cvReady))return {capa:th,feat:null};
+  const cv=window.cv,src=cv.imread(scaled(im,640)),g=new cv.Mat();cv.cvtColor(src,g,cv.COLOR_RGBA2GRAY);const feat=C.features(g);src.delete();g.delete();
+  return {capa:th,feat};
+}
+const capImg=t=>t&&String(t).startsWith('data:image/jpeg')?`<img src="${esc(t)}" alt="">`:'<div class="ph"></div>';
+const title=v=>v.album||v.artista?esc(v.album||'(álbum por preencher)'):'Disco sem nome';
+const sub=v=>`${esc(v.artista||'artista por preencher')}${v.ano?' · '+esc(v.ano):''} · ${esc(v.formato||'LP')}`;
+const recHtml=v=>`<div class="rec">${capImg(v.capa)}<div><b>${title(v)}</b><span>${sub(v)}</span></div></div>`;
+
+/* ---------- lista ---------- */
+function sorted(){return [...items].sort((a,b)=>(norm(a.artista)||'~').localeCompare(norm(b.artista)||'~')||norm(a.album).localeCompare(norm(b.album)))}
+function render(){
+  $('cnt').textContent=items.length;
+  if($('pCol').hidden)return;
+  const q=norm($('q').value);
+  const rows=sorted().filter(v=>!q||norm(v.artista+' '+v.album+' '+v.notas).includes(q));
+  if(!rows.length){$('list').innerHTML=`<p class="empty">${q?'Nenhum disco com esse nome.':'Ainda não há discos. Fotografa o primeiro no separador Verificar.'}</p>`;return}
+  let last='';
+  $('list').innerHTML=rows.map(v=>{const L=(norm(v.artista)[0]||'?').toUpperCase();const h=L!==last&&!q?`<div class="letter">${L==='?'?'Por preencher':esc(L)}</div>`:'';last=L;
+    return h+`<button class="item" data-id="${esc(v.id)}">${capImg(v.capa)}<div><b>${title(v)}</b><span>${sub(v)}</span></div></button>`}).join('');
+}
+$('q').oninput=render;
+$('list').onclick=e=>{const b=e.target.closest('.item');if(b)openForm(items.find(v=>v.id===b.dataset.id))};
+$('add').onclick=()=>openForm(null,{});
+
+/* ---------- formulário ---------- */
+function setFormPic(){const has=pend&&pend.capa;$('fCap').innerHTML=has?capImg(pend.capa)+`<span class="small">${pend.feat?'Foto pronta para o reconhecimento':'Foto sem reconhecimento'}</span>`:'';
+  $('fPicL').textContent=has?'Trocar foto':'Tirar foto da capa';$('fPicNote').textContent=has?'':'Sem foto, este disco não é reconhecido quando o fotografares.'}
+function openForm(v,pre){editId=v?v.id:null;const d=v||pre||{};pend=v?{capa:v.capa,feat:v.feat}:(pre&&pre.capa?{capa:pre.capa,feat:pre.feat}:null);
+  $('fT').textContent=v?'Editar disco':'Novo disco';$('fA').value=d.artista||'';$('fB').value=d.album||'';$('fY').value=d.ano||'';$('fF').value=d.formato||'LP';$('fN').value=d.notas||'';
+  setFormPic();$('fD').hidden=!v;$('sheet').hidden=false}
+$('fPic').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;$('fPicNote').textContent='A preparar a foto…';try{pend=await readPhoto(f)}catch{toast('Não consegui abrir a foto')}setFormPic()};
+$('fX').onclick=()=>$('sheet').hidden=true;
+$('sheet').onclick=e=>{if(e.target.id==='sheet')$('sheet').hidden=true};
+const newId=()=>'v'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+async function save(rec){await dbPut(rec);const i=items.findIndex(v=>v.id===rec.id);if(i<0)items.push(rec);else items[i]=rec;render()}
+$('form').onsubmit=async e=>{e.preventDefault();
+  const old=editId?items.find(v=>v.id===editId):null;
+  const rec={...(old||{}),id:editId||newId(),artista:$('fA').value.trim(),album:$('fB').value.trim(),ano:$('fY').value.trim(),formato:$('fF').value,notas:$('fN').value.trim(),capa:pend?pend.capa:'',feat:pend?pend.feat:null,criado:old?.criado||Date.now()};
+  if(!editId&&(rec.artista||rec.album)){const dup=items.find(v=>norm(v.artista)===norm(rec.artista)&&norm(v.album)===norm(rec.album));if(dup){toast('Esse disco já está na coleção');openForm(dup);return}}
+  try{await save(rec);$('sheet').hidden=true;toast(editId?'Alterações guardadas':'Disco acrescentado');if(!editId)$('res').innerHTML=''}catch{toast('Não foi possível guardar')}};
+$('fD').onclick=async()=>{const v=items.find(x=>x.id===editId);if(!v)return;
+  if($('fD').dataset.sure!=='1'){$('fD').dataset.sure='1';$('fD').textContent='Confirmar?';setTimeout(()=>{$('fD').dataset.sure='';$('fD').textContent='Apagar'},3000);return}
+  $('fD').dataset.sure='';$('fD').textContent='Apagar';
+  try{await dbDel(v.id);items=items.filter(x=>x.id!==v.id);lastDel=v;$('sheet').hidden=true;render();toast('Disco apagado',true)}catch{toast('Não foi possível apagar')}};
+$('tUndo').onclick=async()=>{if(!lastDel)return;try{await save(lastDel);toast('Disco reposto')}catch{}lastDel=null};
+
+/* ---------- verificar por foto ---------- */
+function busy(on,txt){$('disc').classList.toggle('spin',on);$('lab').textContent=txt;$('bar').hidden=!on;$('barI').style.width='0'}
+function showRes(cls,html){$('res').innerHTML=`<div class="res ${cls}">${html}</div>`}
+const tick=()=>new Promise(r=>setTimeout(r,0));
+$('cam').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;
+  $('res').innerHTML='';busy(true,'A preparar…');
+  try{
+    const ph=await readPhoto(file);
+    if(!ph.feat){busy(false,'Fotografar capa');showRes('no','<h2>Reconhecimento indisponível</h2><p>Não consegui carregar o reconhecimento. Verifica a ligação à internet e tenta outra vez.</p>');return}
+    const pool=items.filter(v=>v.feat&&v.feat.n);
+    $('lab').textContent=`A comparar com ${pool.length} discos…`;
+    const sc=[];
+    for(let i=0;i<pool.length;i++){sc.push([C.score(ph.feat,pool[i].feat),pool[i]]);if(i%8===7){$('barI').style.width=(100*(i+1)/pool.length)+'%';await tick()}}
+    sc.sort((a,b)=>b[0]-a[0]);busy(false,'Fotografar capa');
+    const sure=sc.filter(x=>x[0]>=SURE),maybe=sc.filter(x=>x[0]>=MAYBE&&x[0]<SURE).slice(0,3);
+    if(sure.length){
+      const top=sure[0][1],others=sure.slice(1,3).filter(x=>x[0]>=sure[0][0]*.5);
+      showRes('yes',`<h2>Já tem este!</h2>${recHtml(top)}${top.notas?`<p class="small">${esc(top.notas)}</p>`:''}${others.length?`<p class="small">Parecido também com:</p>${others.map(x=>recHtml(x[1])).join('')}<p class="small">Se for uma edição diferente, acrescenta-a.</p>`:''}<div class="row"><button class="btn alt" id="see">Ver ficha</button><button class="btn alt" id="addAny">Não é este, acrescentar</button></div><p class="small">Volumes da mesma série podem ter capas quase iguais: confirma pela foto.</p>`);
+      $('see').onclick=()=>openForm(top);$('addAny').onclick=()=>openForm(null,ph);
+    }else if(maybe.length){
+      showRes('maybe',`<h2>Talvez já tenha</h2><p class="small">A foto parece-se com ${maybe.length>1?'estes discos':'este disco'}. Compara as capas:</p>${maybe.map(x=>recHtml(x[1])).join('')}<div class="row"><button class="btn pk" id="addIt">Não é, acrescentar</button></div><p class="small">Para ter a certeza, tira outra foto mais de frente e com luz.</p>`);
+      $('addIt').onclick=()=>openForm(null,ph);
+    }else if($('quick').checked){
+      const rec={id:newId(),artista:'',album:'',ano:'',formato:'LP',notas:'',capa:ph.capa,feat:ph.feat,criado:Date.now()};
+      await save(rec);showRes('no',`<h2>Disco novo guardado</h2>${recHtml(rec)}<p class="small">Os nomes podem ser preenchidos depois, na Coleção.</p><div class="row"><button class="btn alt" id="nm">Pôr nome agora</button></div>`);
+      $('nm').onclick=()=>openForm(rec);
+    }else{
+      showRes('no',`<h2>Ainda não tem</h2><div class="rec">${capImg(ph.capa)}<div><b>Disco novo</b><span>Não há nenhum parecido na coleção${pool.length?'':' (ainda está vazia)'}.</span></div></div><div class="row"><button class="btn pk" id="addIt">Acrescentar à coleção</button></div>`);
+      $('addIt').onclick=()=>openForm(null,ph);
+    }
+  }catch(err){busy(false,'Fotografar capa');showRes('no','<h2>Não deu</h2><p>Algo falhou ao ler a foto. Tenta outra vez.</p>')}
+};
+
+/* ---------- cópia de segurança ---------- */
+const b64=u8=>{let s='';for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s)};
+const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+$('exp').onclick=async()=>{
+  const out=items.map(v=>({...v,feat:v.feat?{n:v.feat.n,pts:b64(new Uint8Array(v.feat.pts.buffer,v.feat.pts.byteOffset,v.feat.pts.byteLength)),desc:b64(v.feat.desc)}:null}));
+  const d=new Date(),dd=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  const file=new File([JSON.stringify({app:'vinis',versao:1,discos:out})],`vinis-copia-${dd}.json`,{type:'application/json'});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Cópia dos vinis'});return}}catch(err){if(err&&err.name==='AbortError')return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);
+};
+$('imp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{const j=JSON.parse(await f.text());if(j.app!=='vinis'||!Array.isArray(j.discos))throw 0;let n=0;
+    for(const v of j.discos){if(!v||!v.id)continue;const feat=v.feat?{n:v.feat.n,pts:new Float32Array(unb64(v.feat.pts).buffer),desc:unb64(v.feat.desc)}:null;
+      await dbPut({...v,feat});n++}
+    await reload();toast(`${n} discos repostos`)}catch{toast('Este ficheiro não é uma cópia válida')}};
+
+reload();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>

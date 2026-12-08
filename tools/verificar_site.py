@@ -70,6 +70,7 @@ def pages():
     out = []
     for d, ds, fs in os.walk(ROOT):
         ds[:] = [x for x in ds if not x.startswith(".") and x not in ("node_modules", "tools")]  # pastas com ponto não são publicadas
+        ds[:] = [x for x in ds if not os.path.exists(os.path.join(d, x, ".nao-indexar"))]  # apps privadas (endereço secreto): fora do sitemap e das regras de SEO
         for f in fs:
             if f.endswith(".html") and not re.fullmatch(r"google[0-9a-f]+\.html", f):  # ficheiro de verificação do Search Console
                 out.append(os.path.join(d, f))
