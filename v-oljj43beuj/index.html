@@ -180,7 +180,16 @@ try{$('quick').checked=localStorage.getItem('vinis-rapido')==='1'}catch{}
 $('quick').onchange=()=>{try{localStorage.setItem('vinis-rapido',$('quick').checked?'1':'0')}catch{}};
 
 /* ---------- imagens ---------- */
-async function loadImg(file){const url=URL.createObjectURL(file);try{const im=new Image();im.src=url;await im.decode();return im}finally{setTimeout(()=>URL.revokeObjectURL(url),1000)}}
+async function decodeBlob(blob){const url=URL.createObjectURL(blob);try{const im=new Image();im.src=url;await im.decode();return im}finally{setTimeout(()=>URL.revokeObjectURL(url),1000)}}
+let heicLib=null;
+const loadHeic=()=>heicLib||(heicLib=new Promise((ok,ko)=>{const s=document.createElement('script');s.src='heic2any.min.js';s.onload=()=>ok(window.heic2any);s.onerror=()=>{heicLib=null;ko(new Error('conversor HEIC'))};document.body.appendChild(s)}));
+// Fotos HEIC/HEIF (Samsung e iPhone com "alta eficiência") não abrem no Chrome: converte para JPEG.
+async function loadImg(file){
+  try{return await decodeBlob(file)}catch(first){
+    const lab=$('lab').textContent;$('lab').textContent='A converter a foto…';
+    try{const h=await loadHeic();let jpg=await h({blob:file,toType:'image/jpeg',quality:.9});if(Array.isArray(jpg))jpg=jpg[0];return await decodeBlob(jpg)}
+    finally{$('lab').textContent=lab}}
+}
 function scaled(im,max){const k=Math.min(1,max/Math.max(im.naturalWidth,im.naturalHeight));const c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c}
 function thumb(im){const s=Math.min(im.naturalWidth,im.naturalHeight)*.9,c=document.createElement('canvas');c.width=c.height=200;c.getContext('2d').drawImage(im,(im.naturalWidth-s)/2,(im.naturalHeight-s)/2,s,s,0,0,200,200);return c.toDataURL('image/jpeg',.72)}
 async function readPhoto(file){
@@ -262,7 +271,7 @@ $('cam').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(!f
       showRes('no',`<h2>Ainda não tem</h2><div class="rec">${capImg(ph.capa)}<div><b>Disco novo</b><span>Não há nenhum parecido na coleção${pool.length?'':' (ainda está vazia)'}.</span></div></div><div class="row"><button class="btn pk" id="addIt">Acrescentar à coleção</button></div>`);
       $('addIt').onclick=()=>openForm(null,ph);
     }
-  }catch(err){busy(false,'Fotografar capa');showRes('no','<h2>Não deu</h2><p>Algo falhou ao ler a foto. Tenta outra vez.</p>')}
+  }catch(err){busy(false,'Fotografar capa');showRes('no',`<h2>Não deu</h2><p>Algo falhou ao ler a foto. Tenta outra vez.</p><p class="small">Detalhe: ${esc(err&&(err.message||err.name)||err)}</p>`)}
 };
 
 /* ---------- cópia de segurança ---------- */

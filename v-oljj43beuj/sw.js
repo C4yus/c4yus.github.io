@@ -1,6 +1,6 @@
 // Guarda a app no telemóvel para funcionar sem rede (por exemplo dentro de uma loja).
-const CACHE = 'vinis-v1';
-const FILES = ['./', './index.html', './core.js', './opencv.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
+const CACHE = 'vinis-v2';
+const FILES = ['./', './index.html', './core.js', './opencv.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './heic2any.min.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
