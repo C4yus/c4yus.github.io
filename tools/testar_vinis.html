@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex,nofollow">
+<title>A testar…</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;margin:24px;max-width:900px;color:#14172a;background:#f4f3f0}
+h1{font-size:22px}table{border-collapse:collapse;margin:8px 0 16px}td,th{border:1px solid #ccc;padding:4px 8px;text-align:right}th{background:#e3e2dd}td:first-child,th:first-child{text-align:left}
+.ok{color:#127a4a;font-weight:700}.ko{color:#b00030;font-weight:700}.av{color:#9a5a00;font-weight:700}
+#fotos img{width:120px;margin:2px}
+</style>
+</head>
+<body>
+<!--
+  Teste do reconhecimento da app dos vinis (v-oljj43beuj).
+  Faz capas falsas, "fotografa-as" duas vezes (perspetiva, luz, desfoque, ruído, JPEG, mesa por trás)
+  e corre o mesmo código da app (core.js, limites SURE e MAYBE copiados do index.html).
+  Abrir no Chrome (duplo clique) ou sem janela:
+    chrome --headless=new --virtual-time-budget=600000 --dump-dom file:///.../tools/testar_vinis.html
+  No fim o título da página diz "OK" ou "FALHOU". Opção ?n=60 muda o número de capas.
+-->
+<h1>Teste do reconhecimento dos vinis</h1>
+<p id="estado">A carregar o OpenCV…</p>
+<div id="out"></div>
+<details><summary>Ver algumas fotos de teste</summary><div id="fotos"></div></details>
+<script src="../v-oljj43beuj/core.js"></script>
+<script>
+{
+const SURE=40, MAYBE=20;          // iguais aos do index.html da app: mudar nos dois sítios
+const N=+(new URLSearchParams(location.search).get('n')||40);
+const $=id=>document.getElementById(id);
+let seed=12345;const rnd=()=>(seed=(seed*1103515245+12345)%2147483648)/2147483648;
+const pick=a=>a[Math.floor(rnd()*a.length)], R=(a,b)=>a+rnd()*(b-a);
+const WORDS=['MIDNIGHT','RIVER','GOLD','LOVE','SONGS','LIVE','BLUE','ECHOES','FADO','NOITE','SUMMER','WAVES','DANCE','ROCK','JAZZ','SOUL','PARIS','LISBOA','VELVET','FIRE','STARS','DREAM','GHOST','CITY'];
+const FONTS=['Georgia','Arial Black','Courier New','Impact','Verdana','Times New Roman','Trebuchet MS'];
+const col=()=>`hsl(${R(0,360)|0},${R(20,90)|0}%,${R(15,85)|0}%)`;
+// Capa falsa 600x600. tipo: 'normal' (formas e texto), 'simples' (fundo liso e pouco texto, difícil), série (mesmo desenho, muda o número)
+function cover(kind,base){
+  const c=document.createElement('canvas');c.width=c.height=600;const g=c.getContext('2d');
+  if(kind==='serie'){seed=base.seed}
+  const s0=seed;
+  g.fillStyle=col();g.fillRect(0,0,600,600);
+  if(kind!=='simples'){
+    for(let i=0,n=R(6,18)|0;i<n;i++){g.fillStyle=col();g.strokeStyle=col();g.lineWidth=R(2,14);
+      const t=rnd();if(t<.35){g.beginPath();g.arc(R(0,600),R(0,600),R(20,180),0,7);rnd()<.5?g.fill():g.stroke()}
+      else if(t<.7){g.save();g.translate(R(0,600),R(0,600));g.rotate(R(0,3));g.fillRect(-R(20,150),-R(20,150),R(40,300),R(40,300));g.restore()}
+      else{g.beginPath();g.moveTo(R(0,600),R(0,600));for(let k=0;k<4;k++)g.lineTo(R(0,600),R(0,600));g.stroke()}}
+  }
+  g.fillStyle=col();g.textAlign='center';
+  g.font=`bold ${R(40,90)|0}px "${pick(FONTS)}"`;g.fillText(pick(WORDS)+' '+pick(WORDS),300,R(90,200));
+  g.font=`${R(26,50)|0}px "${pick(FONTS)}"`;g.fillText(pick(WORDS),300,R(420,560));
+  if(kind==='serie'){g.font='bold 120px Impact';g.fillStyle='#fff';g.fillText('VOL. '+base.vol,300,360)}
+  return {canvas:c,seed:s0};
+}
+// "Foto" da capa: mesa por trás, perspetiva, rotação, luz, desfoque, ruído e JPEG
+async function photo(cv,cvs){
+  const W=1200,H=1600,src=cv.imread(cvs),dst=new cv.Mat();
+  const sz=R(.7,.9)*W,cx=W/2+R(-60,60),cy=H/2+R(-80,80),j=()=>R(-.07,.07)*sz;
+  const q=[cx-sz/2+j(),cy-sz/2+j(),cx+sz/2+j(),cy-sz/2+j(),cx+sz/2+j(),cy+sz/2+j(),cx-sz/2+j(),cy+sz/2+j()];
+  const a=cv.matFromArray(4,1,cv.CV_32FC2,[0,0,600,0,600,600,0,600]),b=cv.matFromArray(4,1,cv.CV_32FC2,q),M=cv.getPerspectiveTransform(a,b);
+  const t=document.createElement('canvas');t.width=W;t.height=H;const g=t.getContext('2d');
+  g.fillStyle=`hsl(30,${R(10,40)|0}%,${R(20,60)|0}%)`;g.fillRect(0,0,W,H);for(let i=0;i<300;i++){g.fillStyle=`rgba(0,0,0,${R(0,.08)})`;g.fillRect(0,R(0,H),W,R(1,6))}
+  const bg=cv.imread(t);cv.warpPerspective(src,dst,M,new cv.Size(W,H),cv.INTER_LINEAR,cv.BORDER_TRANSPARENT,new cv.Scalar());
+  const mask=new cv.Mat.zeros(H,W,cv.CV_8UC1),pts=cv.matFromArray(4,1,cv.CV_32SC2,q.map(Math.round)),v=new cv.MatVector();v.push_back(pts);cv.fillPoly(mask,v,new cv.Scalar(255));
+  dst.copyTo(bg,mask);
+  bg.convertTo(bg,-1,R(.7,1.25),R(-35,35));
+  const k=pick([1,3,5]);if(k>1)cv.GaussianBlur(bg,bg,new cv.Size(k,k),0);
+  cv.imshow(t,bg);[src,dst,a,b,M,mask,pts,v,bg].forEach(m=>m.delete());
+  const n=t.getContext('2d'),id=n.getImageData(0,0,W,H),d=id.data;for(let i=0;i<d.length;i+=4){const e=R(-12,12);d[i]+=e;d[i+1]+=e;d[i+2]+=e}n.putImageData(id,0,0);
+  const im=new Image();im.src=t.toDataURL('image/jpeg',R(.6,.85));await im.decode();return im;
+}
+// Igual à app: reduzir a 640 px, cinzento, ORB
+function feat(cv,C,im){const k=Math.min(1,640/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+  const s=cv.imread(c),g=new cv.Mat();cv.cvtColor(s,g,cv.COLOR_RGBA2GRAY);const f=C.features(g);s.delete();g.delete();return f}
+const tick=()=>new Promise(r=>setTimeout(r,0));
+async function run(cv){
+  const C=vinylCore(cv);const covers=[];
+  for(let i=0;i<N;i++)covers.push({nome:`capa ${i+1}`,tipo:i%5===4?'simples':'normal',...cover(i%5===4?'simples':'normal')});
+  for(const vol of [1,2])covers.push({nome:`série vol. ${vol}`,tipo:'série',...cover('serie',{seed:9999,vol})});
+  const A=[],B=[];let tf=0;
+  for(let i=0;i<covers.length;i++){$('estado').textContent=`A fotografar capa ${i+1} de ${covers.length}…`;await tick();
+    const p1=await photo(cv,covers[i].canvas),p2=await photo(cv,covers[i].canvas);
+    if(i<4||covers[i].tipo==='série'){p1.title=covers[i].nome;$('fotos').append(p1)}
+    const t0=performance.now();A.push(feat(cv,C,p1));B.push(feat(cv,C,p2));tf+=(performance.now()-t0)/2}
+  // cada foto nova (B) contra todas as registadas (A), como na app
+  let ts=0,np=0;const res=[],outros=[];
+  for(let i=0;i<B.length;i++){$('estado').textContent=`A comparar ${i+1} de ${B.length}…`;await tick();
+    const sc=A.map((a,j)=>{const t0=performance.now(),v=C.score(B[i],a);ts+=performance.now()-t0;np++;return [v,j]});
+    sc.filter(x=>x[1]!==i).forEach(x=>outros.push({v:x[0],i,j:x[1]}));
+    sc.sort((x,y)=>y[0]-x[0]);const mine=sc.find(x=>x[1]===i)[0],top=sc[0];
+    let r;if(top[0]>=SURE)r=top[1]===i?'certo':'errado';else if(mine>=MAYBE)r='talvez';else if(top[0]>=MAYBE)r='talvez errado';else r='não reconheceu';
+    res.push({c:covers[i],mine,top,r,pts:B[i].n})}
+  const normal=res.filter(x=>x.c.tipo!=='série'),cnt=k=>normal.filter(x=>x.r===k).length;
+  const tipoMed=t=>{const l=res.filter(x=>x.c.tipo===t).map(x=>x.mine).sort((a,b)=>a-b);return l.length?`${l[0]} / ${l[l.length>>1]} / ${l[l.length-1]}`:'-'};
+  const outrosSeriesFora=outros.filter(o=>!(covers[o.i].tipo==='série'&&covers[o.j].tipo==='série'));
+  const maxOutro=Math.max(...outrosSeriesFora.map(o=>o.v)),acimaMaybe=outrosSeriesFora.filter(o=>o.v>=MAYBE).length;
+  const msPar=ts/np, seg500=(msPar*500/1000).toFixed(1);
+  const acertos=cnt('certo')/normal.length;
+  const passou=cnt('errado')===0&&acertos>=.9&&maxOutro<SURE;
+  const serie=res.filter(x=>x.c.tipo==='série').map(x=>`${x.c.nome}: ${x.r==='certo'?'reconheceu o certo':x.r} (o próprio ${x.mine}, o melhor ${x.top[0]} = ${covers[x.top[1]].nome})`).join('<br>');
+  $('out').innerHTML=`
+  <p class="${passou?'ok':'ko'}">${passou?'OK':'FALHOU'}: ${cnt('certo')} de ${normal.length} capas reconhecidas como "Já tem" (${Math.round(acertos*100)} %), ${cnt('errado')} trocadas por outra.</p>
+  <table><tr><th>Resultado (capa nova contra ${A.length} registadas)</th><th>Capas</th></tr>
+  <tr><td>Já tem (o disco certo)</td><td>${cnt('certo')}</td></tr><tr><td>Talvez</td><td>${cnt('talvez')}</td></tr>
+  <tr><td>Não reconheceu</td><td>${cnt('não reconheceu')}</td></tr><tr><td>Talvez, mas com outro disco</td><td>${cnt('talvez errado')}</td></tr>
+  <tr><td>Trocou por outro disco (grave)</td><td>${cnt('errado')}</td></tr></table>
+  <table><tr><th>Pontos coincidentes com a própria capa (mín. / mediana / máx.)</th><th></th></tr>
+  <tr><td>Capas com formas e texto</td><td>${tipoMed('normal')}</td></tr><tr><td>Capas lisas com pouco texto</td><td>${tipoMed('simples')}</td></tr>
+  <tr><td>Maior valor entre capas diferentes (tem de ficar abaixo de ${SURE}; abaixo de ${MAYBE} é o ideal)</td><td>${maxOutro} (${acimaMaybe} pares deram "talvez")</td></tr></table>
+  <p><b>Série com capas quase iguais</b> (só informativo, a app já avisa):<br>${serie}</p>
+  <table><tr><th>Velocidade</th><th></th></tr><tr><td>Ler uma foto</td><td>${tf/covers.length|0} ms</td></tr>
+  <tr><td>Comparar com um disco</td><td>${msPar.toFixed(1)} ms</td></tr><tr><td>Comparar com 500 discos (estimativa, neste computador)</td><td>${seg500} s</td></tr></table>
+  <p>Limites atuais: "Já tem" a partir de ${SURE}, "Talvez" de ${MAYBE} a ${SURE-1}. ${covers.length} capas, ${N} normais.</p>`;
+  $('estado').textContent='Terminado.';document.title=(passou?'OK':'FALHOU')+' - teste dos vinis';
+  window.resultado={passou,acertos,errados:cnt('errado'),talvez:cnt('talvez'),falhou:cnt('não reconheceu'),maxOutro,acimaMaybe,msPar,msFoto:tf/covers.length,proprio:{normal:tipoMed('normal'),simples:tipoMed('simples')},serie:res.filter(x=>x.c.tipo==='série').map(x=>[x.r,x.mine,x.top[0]])};
+}
+const s=document.createElement('script');s.src='../v-oljj43beuj/opencv.js';
+s.onload=()=>{const cv=window.cv;const go=()=>run(cv).catch(e=>{$('estado').textContent='Erro: '+e;document.title='FALHOU - erro'});if(cv&&cv.Mat)go();else cv.onRuntimeInitialized=go};
+s.onerror=()=>{$('estado').textContent='Não encontrei o opencv.js';document.title='FALHOU - sem OpenCV'};document.body.appendChild(s);
+}
+</script>
+</body>
+</html>
