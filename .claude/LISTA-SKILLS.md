@@ -92,6 +92,13 @@ Para atualizar uma skill de terceiros: descarregar, ler o que mudou, aplicar a r
 10. mattpocock-skills — github.com/mattpocock/skills
 11. security-guidance — github.com/anthropics/claude-plugins-official (plugins/security-guidance), gasta limite do plano
 
+### Jogo (avaliadas a 9/12/2026, nada instalado)
+1. godot-mcp — github.com/Coding-Solo/godot-mcp (MIT, commit 1209744): MCP local (stdio), sem rede própria, só corre o executável do Godot. Pode entrar com o sim do João, instalado a partir do código (não `npx`). Alternativa preferida: skill nossa com a linha de comandos do Godot.
+2. godogen — github.com/htdt/godogen (MIT, commit 07eaa1d): `asset-gen` chama APIs pagas (OpenAI, xAI, Gemini, Tripo) ➜ não instalar. Aproveitar o texto de `engine-guide/godot-gdscript.md` numa skill nossa.
+3. Claude-Code-Game-Studios — github.com/Donchitos/Claude-Code-Game-Studios (MIT, commit abc0de7): toma conta do projeto (CLAUDE.md, 18 hooks, project.yaml), verifica versões no GitHub a cada dia, 49 agentes gastam muito ➜ não instalar. Aproveitar `docs/engine-reference/godot` (Godot 4.7).
+4. sprite-gen — github.com/aldegad/sprite-gen (Apache-2.0, commit 42a5a49): gera só por serviços externos (Codex/ChatGPT, Grok, Higgsfield, OpenAI, nuvem paga) ➜ não instalar. Para ciclos de andar: skill nossa que renderiza o mech 3D do jogo em 8 direções.
+5. unity-mcp — não avaliado (o João não usa Unity).
+
 ## Cuidados
 - Há sobreposições (Superpowers / agent-skills / mattpocock; várias de browser). Não instalar tudo.
 - Ler sempre o SKILL.md e os scripts antes de instalar uma skill de terceiros.
