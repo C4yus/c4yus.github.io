@@ -305,28 +305,40 @@ $('cam').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(!f
 /* ---------- Gemini: segunda opinião (opcional) ----------
    A chave fica só neste telemóvel (localStorage), nunca no código nem na cópia de segurança.
    No iPhone, a app no ecrã principal e o Safari guardam coisas em separado: colar a chave dentro da app. */
-const GEM_MODELS=['gemini-flash-latest','gemini-3.6-flash'];  // o primeiro é o nome que o Google vai atualizando
+// Por ordem: se um estiver sobrecarregado (503) ou sem quota grátis (429), passa ao seguinte.
+// As quotas grátis são por modelo, por isso o "lite" costuma responder quando os outros não.
+const GEM_MODELS=['gemini-flash-latest','gemini-3.6-flash','gemini-flash-lite-latest','gemini-3.5-flash-lite'];
 const gemKey=()=>{try{return localStorage.getItem('vinis-gemini')||''}catch{return ''}};
 function gemShow(){const k=gemKey();$('gemSt').textContent=k?`Chave guardada (termina em …${k.slice(-4)}).`:'Sem chave: só o reconhecimento do telemóvel.';$('gemDel').hidden=!k;$('gemK').value=''}
-async function gemCall(parts,key){
-  let last;
-  for(const m of GEM_MODELS){
-    const ac=new AbortController(),t=setTimeout(()=>ac.abort(),25000);
-    try{
-      const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:'POST',signal:ac.signal,
-        headers:{'Content-Type':'application/json','x-goog-api-key':key},
-        body:JSON.stringify({contents:[{parts}],generationConfig:{responseMimeType:'application/json',temperature:0}})});
-      const j=await r.json().catch(()=>({}));
-      if(r.ok){const txt=(j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');return txt}
-      last={status:r.status,msg:j.error?.message||''};
-      if(r.status!==404)break;            // só tenta o modelo seguinte se este não existir
-    }catch(e){last={status:0,msg:e.name==='AbortError'?'demorou demasiado':'sem rede'}}finally{clearTimeout(t)}
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function gemCall(parts,key,onTry){
+  let last,first=null,pref='';try{pref=localStorage.getItem('vinis-gemini-modelo')||''}catch{}
+  const order=GEM_MODELS.includes(pref)?[pref,...GEM_MODELS.filter(x=>x!==pref)]:GEM_MODELS;   // começa pelo último que respondeu
+  for(const m of order){
+    for(let tent=0;tent<2;tent++){   // até 2 tentativas por modelo quando é sobrecarga
+      if(first&&onTry)onTry(first);
+      const ac=new AbortController(),t=setTimeout(()=>ac.abort(),20000);
+      try{
+        const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:'POST',signal:ac.signal,
+          headers:{'Content-Type':'application/json','x-goog-api-key':key},
+          body:JSON.stringify({contents:[{parts}],generationConfig:{responseMimeType:'application/json',temperature:0}})});
+        const j=await r.json().catch(()=>({}));
+        if(r.ok){try{localStorage.setItem('vinis-gemini-modelo',m)}catch{}const txt=(j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');return txt}
+        last={status:r.status,msg:j.error?.message||'',modelo:m};
+      }catch(e){clearTimeout(t);throw {status:0,msg:e.name==='AbortError'?'demorou demasiado':'sem rede'}}
+      clearTimeout(t);
+      const s=last.status;first='O Gemini está ocupado, a tentar outra vez…';
+      if(s===500||s===503||s===504){if(tent===0){await wait(1500);continue}break}  // sobrecarga: espera e repete, depois outro modelo
+      if(s===404||s===429)break;     // modelo que não existe ou sem quota: outro modelo
+      throw last;                    // chave errada e outros erros: não adianta insistir
+    }
   }
   throw last;
 }
 function gemErr(e){const s=e&&e.status,m=String(e&&e.msg||'');
   if(s===400&&/key/i.test(m)||s===401||s===403)return 'A chave do Gemini não foi aceite. Confirma-a na Coleção.';
   if(s===429)return 'O Gemini chegou ao limite gratuito por agora. Tenta mais tarde.';
+  if(s===500||s===503||s===504)return 'O Gemini está sobrecarregado neste momento (é do lado do Google). Tenta daqui a uns minutos. O resultado acima é só do telemóvel.';
   if(!s)return `Não consegui falar com o Gemini (${m}). O resultado acima é só do telemóvel.`;
   return `O Gemini deu um erro (${s}).`}
 const PROMPT='Esta é uma foto da capa de um disco de vinil (ou do verso, ou da etiqueta). Identifica o disco. Responde só com JSON: {"artista":"","album":"","ano":"","certeza":"alta|media|baixa"}. Usa o nome do artista e do álbum como aparecem nas edições originais. Se não conseguires identificar, deixa artista e album vazios e certeza "baixa".';
@@ -338,7 +350,7 @@ async function askGemini(ph,cand,rec){
   box.className='gem';box.innerHTML='<p class="small">A pedir uma segunda opinião ao Gemini…</p>';
   let g;
   try{const img=ph.big.toDataURL('image/jpeg',.8).split(',')[1];
-    const txt=await gemCall([{text:PROMPT},{inline_data:{mime_type:'image/jpeg',data:img}}],key);
+    const txt=await gemCall([{text:PROMPT},{inline_data:{mime_type:'image/jpeg',data:img}}],key,m=>{if($('gem')===box)box.innerHTML=`<p class="small">${m}</p>`});
     g=JSON.parse(txt.replace(/^```(json)?|```$/g,'').trim())}
   catch(e){if($('gem')===box)box.innerHTML=`<p class="small">${esc(e instanceof SyntaxError?'O Gemini respondeu algo que não percebi.':gemErr(e))}</p>`;return}
   if($('gem')!==box)return;   // entretanto já se fotografou outro disco
@@ -360,7 +372,7 @@ async function askGemini(ph,cand,rec){
 }
 $('gemSave').onclick=async()=>{const k=$('gemK').value.trim();if(!k){toast('Cola primeiro a chave');return}
   $('gemSt').textContent='A testar a chave…';
-  try{await gemCall([{text:'Responde só com o JSON {"ok":true}'}],k);try{localStorage.setItem('vinis-gemini',k)}catch{}gemShow();toast('Chave guardada. O Gemini está ligado.')}
+  try{await gemCall([{text:'Responde só com o JSON {"ok":true}'}],k,m=>$('gemSt').textContent=m);try{localStorage.setItem('vinis-gemini',k)}catch{}gemShow();toast('Chave guardada. O Gemini está ligado.')}
   catch(e){$('gemSt').textContent=gemErr(e).replace(' Confirma-a na Coleção.','')+' A chave não foi guardada.'}};
 $('gemDel').onclick=()=>{try{localStorage.removeItem('vinis-gemini')}catch{}gemShow();toast('Chave apagada deste telemóvel')};
 gemShow();
