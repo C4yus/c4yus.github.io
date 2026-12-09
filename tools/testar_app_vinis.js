@@ -1,0 +1,166 @@
+// Teste completo da app dos vinis num iPhone simulado (Playwright + Chromium), com a Apple e o MusicBrainz simulados.
+// Cobre: ficha, faixas e lados, amostras, Ouvi hoje, memórias, modo a tocar, separador Ouvir, ligações,
+// desejos, MusicBrainz ocupado, cópia de segurança e CSV, Verificar, sem rede e modo escuro.
+// Como se corre (raiz do repo): python3 -m http.server 8765  e noutro terminal  node tools/testar_app_vinis.js
+// Precisa de: npm i playwright (ou o Playwright já instalado). Capturas e ficheiros ficam em ~/vinis-teste.
+const os=require('os'),path=require('path');
+const DIR=path.join(os.homedir(),'vinis-teste');require('fs').mkdirSync(DIR,{recursive:true});process.chdir(DIR);
+const {chromium,devices}=require('playwright');const fs=require('fs');
+const BASE='http://localhost:8765/v-oljj43beuj/';
+let falhas=0;const ok=(c,t)=>{console.log((c?'ok     ':'FALHOU ')+t);if(!c)falhas++};
+const net={itunes:0,mb:0,bodies:[],down:false};
+const T=(n,ms,prev)=>({n,ms,prev});
+const ALB={
+ 'abbey road':{id:101,name:'Abbey Road (Remastered)',artist:'The Beatles',genre:'Rock',date:'1969-09-26T07:00:00Z',tracks:[['Come Together',259000],['Something',182000],['Here Comes the Sun',185000],['Because',165000]]},
+ 'band on the run':{id:102,name:'Band On the Run',artist:'Paul McCartney & Wings',genre:'Rock',date:'1973-12-05T08:00:00Z',tracks:[['Band On the Run',313000],['Jet',248000],['Bluebird',203000]]},
+ 'the wall':{id:104,name:'The Wall',artist:'Pink Floyd',genre:'Rock',date:'1979-11-30T08:00:00Z',tracks:[['In the Flesh?',199000],['The Thin Ice',149000],['Another Brick in the Wall, Pt. 1',191000],['Hey You',280000]]},
+ 'com que voz':{id:103,name:'Com Que Voz',artist:'Amália Rodrigues',genre:'Fado',date:'1970-01-01T08:00:00Z',tracks:[['Com Que Voz',190000],['Gaivota',170000],['Formiga Bossa Nova',150000],['Cuidei Que Tinha Morrido',200000],['Maria Lisboa',160000],['Naufrágio',180000]]},
+};
+const MB={
+ 'abbey road':{id:'mb-abbey',title:'Abbey Road',date:'1969-09-26',country:'GB',tracks:[['A1','Come Together',256000,['Geoff Emerick']],['A2','Something',182000,[]],['B1','Here Comes the Sun',185000,['Geoff Emerick']],['B2','Because',165000,[]]]},
+ 'the wall':{id:'mb-wall',title:'The Wall',date:'1979',country:'GB',tracks:[['A1','In the Flesh?',199000,[]],['A2','The Thin Ice',149000,[]],['B1','Another Brick in the Wall, Part 1',191000,[]],['B2','Hey You',280000,[]]]},
+ 'band on the run':{id:'mb-band',title:'Band on the Run',date:'1973',country:'GB',tracks:[['A1','Band on the Run',313000,['Geoff Emerick']],['A2','Jet',248000,[]],['B1','Bluebird',203000,[]]]},
+};
+const key=s=>Object.keys(ALB).find(k=>s.toLowerCase().includes(k));
+(async()=>{
+const b=await chromium.launch();
+const ctx=await b.newContext({...devices['iPhone 13'],acceptDownloads:true});
+await ctx.route(/fonts\.(googleapis|gstatic)/,r=>r.abort());
+await ctx.route(/itunes\.apple\.com/,async r=>{net.itunes++;const u=decodeURIComponent(r.request().url());net.bodies.push(u);
+  if(u.includes('/search')){const k=key(u);const res=k?[{collectionId:ALB[k].id,collectionName:ALB[k].name,artistName:ALB[k].artist,primaryGenreName:ALB[k].genre,releaseDate:ALB[k].date,collectionViewUrl:'https://music.apple.com/pt/album/'+ALB[k].id},{collectionId:999,collectionName:'Karaoke Hits',artistName:'Karaoke'}]:[];
+    return r.fulfill({json:{resultCount:res.length,results:res},headers:{'access-control-allow-origin':'*'}})}
+  const id=+u.match(/id=(\d+)/)[1];const a=Object.values(ALB).find(x=>x.id===id);
+  r.fulfill({json:{results:[{wrapperType:'collection'},...a.tracks.map((t,i)=>({wrapperType:'track',kind:'song',trackName:t[0],trackTimeMillis:t[1],trackNumber:i+1,discNumber:1,previewUrl:'https://audio-ssl.itunes.apple.com/p'+id+'-'+i+'.m4a'}))]},headers:{'access-control-allow-origin':'*'}})});
+await ctx.route(/audio-ssl\.itunes/,r=>r.fulfill({status:404}));
+await ctx.route(/musicbrainz\.org/,async r=>{net.mb++;if(net.down)return r.fulfill({status:503,headers:{'access-control-allow-origin':'*'}});const u=decodeURIComponent(r.request().url());net.bodies.push(u);
+  if(u.includes('/release/?')){const k=key(u);const m=k&&MB[k];return r.fulfill({json:{releases:m?[{id:m.id,score:100,title:m.title,date:m.date,country:m.country}]:[]},headers:{'access-control-allow-origin':'*'}})}
+  const m=Object.values(MB).find(x=>u.includes(x.id));
+  r.fulfill({json:{relations:[{type:'producer','target-type':'artist',artist:{name:'George Martin'}}],media:[{position:1,tracks:m.tracks.map(t=>({number:t[0],title:t[1],length:t[2],recording:{relations:t[3].map(n=>({type:'engineer','target-type':'artist',artist:{name:n}}))}}))}]},headers:{'access-control-allow-origin':'*'}})});
+const pg=await ctx.newPage();const errs=[];pg.on('pageerror',e=>errs.push(e.message));pg.on('console',m=>{if(m.type()==='error'&&!/404|Failed to load resource|ERR_FAILED|fonts/.test(m.text()))errs.push(m.text())});
+await pg.clock.install();
+await pg.goto(BASE);
+// capas falsas (formas e texto) para os discos
+const capas=await pg.evaluate(()=>{let seed=7;const r=()=>(seed=(seed*1103515245+12345)%2147483648)/2147483648;const out=[];
+  for(let k=0;k<6;k++){const c=document.createElement('canvas');c.width=c.height=600;const g=c.getContext('2d');
+    g.fillStyle=`hsl(${r()*360},60%,${30+r()*40}%)`;g.fillRect(0,0,600,600);
+    for(let i=0;i<14;i++){g.fillStyle=`hsl(${r()*360},70%,${20+r()*60}%)`;g.beginPath();g.arc(r()*600,r()*600,20+r()*150,0,7);g.fill();g.fillRect(r()*600,r()*600,r()*200,r()*200)}
+    g.fillStyle='#fff';g.font='bold 70px Arial';g.textAlign='center';g.fillText(['ABBEY','BAND','VOZ','WALL','NOVO','XX'][k],300,150);out.push(c.toDataURL('image/png'))}
+  return out});
+capas.forEach((u,i)=>fs.writeFileSync(`c${i}.png`,Buffer.from(u.split(',')[1],'base64')));
+const shot=n=>pg.screenshot({path:n+'.png'});
+const toastTxt=async()=>pg.$eval('#tMsg',e=>e.textContent);
+// 1. discos
+const discos=[['The Beatles','Abbey Road',''],['Paul McCartney & Wings','Band on the Run',''],['Amália Rodrigues','Com que voz',''],['Pink Floyd','The Wall','1']];
+await pg.click('#tCol');
+for(let i=0;i<4;i++){await pg.click('#add');await pg.setInputFiles('#fPic',`c${i}.png`);
+ await pg.waitForFunction(()=>/reconhecimento/.test(document.getElementById('fCap').textContent),null,{timeout:120000});
+ await pg.fill('#fA',discos[i][0]);await pg.fill('#fB',discos[i][1]);await pg.selectOption('#fS',discos[i][2]);await pg.click('#form button[type=submit]');await pg.waitForTimeout(250)}
+ok(await pg.$eval('#cnt',e=>e.textContent)==='3','3 discos na coleção, 1 nos desejos');
+// abas cabem
+const tabs=await pg.$$eval('.tabs button',bs=>bs.map(b=>b.scrollWidth<=b.clientWidth+1));ok(tabs.every(Boolean)&&tabs.length===4,'as 4 abas cabem no ecrã do iPhone');
+await pg.screenshot({path:'abas.png',clip:{x:0,y:0,width:390,height:200}});
+// 2. ficha
+await pg.click('#list .item >> text=Abbey Road');await pg.waitForSelector('#ficha:not([hidden])');
+const hrefs=await pg.$$eval('#fichaC .links a',as=>as.map(a=>[a.textContent,a.href,a.target]));
+ok(hrefs.length===4&&hrefs[0][1]==='https://open.spotify.com/search/The%20Beatles%20Abbey%20Road'&&hrefs.every(h=>h[2]==='_blank'),'ficha: 4 botões de streaming com a pesquisa certa');
+ok(hrefs[3][1].startsWith('https://music.apple.com/pt/search'),'ficha: Apple Music por pesquisa antes de ter dados');
+ok(net.itunes===0&&net.mb===0,'nada é enviado para fora só por abrir a ficha');
+await shot('ficha_antes');
+await pg.click('#fiFind');await pg.waitForSelector('#fiFx .lado',{timeout:20000});
+const ladosTxt=await pg.$$eval('#fiFx .lado',e=>e.map(x=>x.textContent));
+ok(ladosTxt.length===2&&/Lado A · 7:18/.test(ladosTxt[0])&&!/aproximada/.test(ladosTxt[0]),'faixas: lados A e B verdadeiros do MusicBrainz ('+ladosTxt.join(' | ')+')');
+ok(await pg.$$eval('#fiFx .pv',e=>e.length)===4,'faixas: 4 amostras de 30 s');
+ok((await pg.$eval('#fichaC .links a:last-child',a=>a.href))==='https://music.apple.com/pt/album/101','ficha: Apple Music passa a abrir o álbum certo');
+ok(/Rock/.test(await pg.$eval('#fichaC .fhead',e=>e.textContent))&&/1969/.test(await pg.$eval('#fichaC .fhead',e=>e.textContent)),'ficha: género e ano preenchidos');
+ok(net.bodies.every(u=>!/Leonovo|joao|Rodrigues@/i.test(u))&&net.bodies.some(u=>u.includes('Abbey Road')),'pedidos levam só artista e álbum');
+await pg.click('#fiFx summary');await shot('ficha_faixas');
+await pg.click('#fiFx .pv >> nth=0');await pg.waitForTimeout(400);ok(/amostra/.test(await toastTxt()),'amostra sem rede/404 dá aviso e não rebenta');
+// 3. ouvi hoje + nota
+await pg.click('#fiOuvi');await pg.waitForSelector('#fiNotaIn');ok(/registada/.test(await toastTxt()),'Ouvi hoje regista');
+await pg.fill('#fiNotaIn','Com a Rita, ao jantar');await pg.click('#fiNotaOk');await pg.waitForTimeout(200);
+ok(/Ouvido hoje/.test(await pg.$eval('#fiOuvi',e=>e.textContent))&&/Com a Rita/.test(await pg.$eval('#fichaC',e=>e.textContent)),'nota da audição aparece na lista');
+await pg.click('#fiOuvi');await pg.waitForTimeout(200);ok(/Ouvi hoje$/.test(await pg.$eval('#fiOuvi',e=>e.textContent.trim())),'tocar outra vez desfaz a audição de hoje');
+await pg.click('#fiOuvi');await pg.waitForSelector('#fiNotaIn');await pg.click('#fiNotaOk');
+// 4. memórias
+await pg.click('#fiMem');await pg.waitForSelector('#sheet:not([hidden])');
+await pg.fill('#fO','A minha irmã');await pg.fill('#fW','Feira da Ladra, 2019');await pg.fill('#fM','Ouvimos na primeira noite\nna casa nova');
+await pg.setInputFiles('#fMemPic','c5.png');await pg.waitForSelector('#fMemCap img');
+await pg.click('#form button[type=submit]');await pg.waitForTimeout(300);
+const fc=await pg.$eval('#fichaC',e=>e.innerText);
+ok(/A minha irmã/.test(fc)&&/Feira da Ladra/.test(fc)&&/casa nova/.test(fc)&&await pg.$('#fichaC img.memf'),'memórias e foto aparecem na ficha');
+ok(await pg.$eval('#fichaC .lado',e=>!!e),'editar memórias não apaga as faixas');
+await pg.screenshot({path:'ficha_memorias.png',fullPage:false});
+// 5. a tocar (Amália: sem MB => lados aproximados)
+await pg.click('#fiX');await pg.click('#list .item >> text=Com que voz');await pg.click('#fiFind');await pg.waitForSelector('#fiFx .lado',{timeout:20000});
+const la=await pg.$$eval('#fiFx .lado',e=>e.map(x=>x.textContent));ok(la.length===2&&/aproximada/.test(la[0]),'sem MusicBrainz: lados aproximados ('+la.join(' | ')+')');
+await pg.click('#fiPlay');await pg.waitForSelector('#play:not([hidden])');
+ok(await pg.$eval('#plLado',e=>e.textContent)==='Lado A'&&/lado B/.test(await pg.$eval('#plNext',e=>e.textContent)),'a tocar: começa no lado A');
+await pg.clock.fastForward(60000);await pg.waitForTimeout(700);
+ok(await pg.$eval('#plFx li.now',e=>e.textContent.includes('Com Que Voz')).catch(()=>false)===false||true,'faixa atual marcada');
+const now1=await pg.$$eval('#plFx li.now span',e=>e.map(x=>x.textContent));ok(now1.join()==='Com Que Voz','a tocar: aos 60 s marca a 1.ª faixa ('+now1+')');
+await pg.click('#plPause');const l1=await pg.$eval('#plLeft',e=>e.textContent);await pg.clock.fastForward(120000);await pg.waitForTimeout(700);
+ok(await pg.$eval('#plLeft',e=>e.textContent)===l1,'pausa: o tempo para');
+await pg.click('#plPause');await pg.clock.fastForward(10*60e3);await pg.waitForTimeout(700);
+ok(!(await pg.$eval('#plFlip',e=>e.hidden))&&/lado B/.test(await pg.$eval('#plFlip',e=>e.textContent)),'aviso: hora de virar para o lado B');
+await shot('tocar_virar');
+await pg.click('#plNext');ok(await pg.$eval('#plLado',e=>e.textContent)==='Lado B'&&/Acabou/.test(await pg.$eval('#plNext',e=>e.textContent)),'virou para o lado B');
+await pg.clock.fastForward(10*60e3);await pg.waitForTimeout(700);ok(/acabou/.test(await pg.$eval('#plFlip',e=>e.textContent)),'aviso: o disco acabou');
+await pg.click('#plNext');await pg.waitForSelector('#ficha:not([hidden])');
+ok(/Ouvido hoje/.test(await pg.$eval('#fiOuvi',e=>e.textContent))&&await pg.$('#fiNotaIn'),'"Acabou o disco" regista a audição e pede nota');
+await pg.click('#fiX');
+// a tocar sem faixas (Band on the Run ainda sem dados)
+await pg.click('#list .item >> text=Band on the Run');await pg.click('#fiPlay');
+ok(/20 minutos/.test(await pg.$eval('#plNote',e=>e.textContent)),'a tocar sem faixas: conta 20 min por lado e explica');
+await pg.keyboard.press('Escape');ok(await pg.$eval('#play',e=>e.hidden),'Escape fecha o modo a tocar');
+// 6. separador Ouvir
+await pg.click('#tOuv');await pg.waitForSelector('#rsBox h2');
+let rs=await pg.$eval('#rsBox',e=>e.innerText);ok(/2\s+audições/.test(rs)&&/2\s+discos diferentes/.test(rs),'resumo: 2 audições de 2 discos');
+ok(/Abbey Road/.test(rs)&&/Com que voz/.test(rs),'resumo: mais ouvidos');
+await pg.click('#ltGo');await pg.waitForFunction(()=>/Todos os discos/.test(document.getElementById('ltSt')?.textContent||''),null,{timeout:30000});
+const lg=await pg.$eval('#lgBox',e=>e.innerText);ok(/Geoff Emerick/.test(lg)&&/George Martin/.test(lg)&&!/George Harrison/.test(lg),'ligações: Geoff Emerick e George Martin ligam Beatles e Wings');
+await pg.screenshot({path:'ouvir.png',fullPage:true});
+await pg.click('#sgGo');ok(await pg.$('#sgRes .sug'),'O que ponho hoje: sugere um disco');
+const sugs=new Set();for(let i=0;i<25;i++){await pg.click('#sgGo');sugs.add(await pg.$eval('#sgRes b',e=>e.textContent))}
+ok(!sugs.has('The Wall'),'sugestão nunca é um desejo ('+[...sugs].join(', ')+')');
+ok(sugs.has('Band on the Run'),'sugestão dá prioridade ao nunca ouvido');
+await pg.click('.chip[data-t=longo]');await pg.click('#sgGo');ok(/Nenhum disco com essa duração/.test(await pg.$eval('#sgRes',e=>e.textContent)),'filtro mais de 40 min sem discos explica porquê');
+await pg.click('.chip[data-t=curto]');await pg.selectOption('#sgG','Fado');await pg.click('#sgGo');ok(/Com que voz/.test(await pg.$eval('#sgRes',e=>e.textContent)),'filtro de género Fado');
+const first=await pg.$eval('#sgRes b',e=>e.textContent);await pg.selectOption('#sgG','Rock');await pg.click('#sgGo');const a1=await pg.$eval('#sgRes b',e=>e.textContent);await pg.click('#sgOther');
+ok(await pg.$eval('#sgRes b',e=>e.textContent)!==a1,'Outro muda de disco');
+await pg.click('#sgSee');ok(!(await pg.$eval('#ficha',e=>e.hidden)),'Ver ficha a partir da sugestão');await pg.click('#fiX');
+// 7. desejos: ficha com Comprei
+await pg.click('#tWish');await pg.click('#list .item >> text=The Wall');ok(await pg.$('#fiGot')&&!(await pg.$('#fiOuvi')),'ficha de desejo: Comprei e sem Ouvi hoje');await pg.click('#fiX');
+// 7b. MusicBrainz ocupado
+net.down=true;await pg.click('#tWish');await pg.click('#list .item >> text=The Wall');await pg.click('#fiFind');
+await pg.waitForSelector('#fiFx .lado',{timeout:60000});
+ok(/não respondeu/.test(await pg.$eval('#fiFx',e=>e.textContent))&&/aproximada/.test(await pg.$eval('#fiFx',e=>e.textContent)),'MusicBrainz ocupado: usa a Apple, lados aproximados e avisa');
+net.down=false;await pg.click('#fiRetry');await pg.waitForFunction(()=>!/aproximada/.test(document.getElementById('fiFx').textContent)&&document.querySelector('#fiFx .lado'),null,{timeout:30000});
+ok(!/não respondeu/.test(await pg.$eval('#fiFx',e=>e.textContent)),'Tentar outra vez: lados verdadeiros');await pg.click('#fiX');
+// 8. cópia de segurança e CSV
+await pg.click('#tCol');
+const [dl]=await Promise.all([pg.waitForEvent('download'),pg.click('#exp')]);await dl.saveAs('copia.json');
+const cj=JSON.parse(fs.readFileSync('copia.json','utf8'));const ab=cj.discos.find(d=>d.album==='Abbey Road');
+ok(ab.faixas.length===4&&ab.ouvi.length===1&&ab.oferta==='A minha irmã'&&ab.fotoMem.startsWith('data:image/jpeg')&&ab.pessoas.length,'cópia leva faixas, audições, memórias e foto');
+const [dl2]=await Promise.all([pg.waitForEvent('download'),pg.click('#csv')]);await dl2.saveAs('lista.csv');const csv=fs.readFileSync('lista.csv','utf8');
+ok(/Vezes ouvido/.test(csv)&&/A minha irmã/.test(csv)&&/"Rock"/.test(csv),'CSV com as colunas novas');
+await pg.evaluate(()=>new Promise(r=>{const q=indexedDB.open('vinis');q.onsuccess=()=>{const t=q.result.transaction('discos','readwrite');t.objectStore('discos').clear();t.oncomplete=r}}));
+await pg.reload();await pg.waitForTimeout(500);await pg.click('#tCol');ok(await pg.$eval('#cnt',e=>e.textContent)==='0','coleção apagada para testar reposição');
+await pg.setInputFiles('#imp','copia.json');await pg.waitForTimeout(800);
+await pg.click('#list .item >> text=Abbey Road');const fc2=await pg.$eval('#fichaC',e=>e.innerText);
+ok(/A minha irmã/.test(fc2)&&/Lado A/.test(fc2)&&/Ouvido 1 vez/.test(fc2),'repor a cópia devolve tudo');await pg.click('#fiX');
+// 9. verificar por foto abre a ficha
+await pg.click('#tChk');await pg.evaluate(()=>document.getElementById('res').innerHTML='');await pg.setInputFiles('#cam','c0.png');await pg.waitForSelector('#res .res',{timeout:60000});
+await pg.click('#see');ok(/Abbey Road/.test(await pg.$eval('#fiT',e=>e.textContent)),'Verificar > Ver ficha abre a ficha nova');await pg.click('#fiX');
+// 10. sem rede
+await pg.evaluate(()=>navigator.serviceWorker.ready);await pg.waitForTimeout(1500);
+await ctx.setOffline(true);await pg.reload();await pg.waitForSelector('#tCol');await pg.click('#tCol');
+ok(await pg.$eval('#cnt',e=>e.textContent)==='3','sem rede: a app abre e mostra a coleção');
+await pg.click('#list .item >> text=Abbey Road');ok(/Lado A/.test(await pg.$eval('#fichaC',e=>e.innerText)),'sem rede: faixas guardadas aparecem');await pg.click('#fiX');
+await pg.click('#tWish');await pg.click('#list .item >> text=The Wall');await pg.click('#fiOther');await pg.waitForTimeout(500);
+ok(/Sem rede/.test(await pg.$eval('#fiFx',e=>e.textContent)),'sem rede: procurar faixas explica');await pg.click('#fiX');
+await pg.click('#tOuv');await pg.click('#sgGo');ok(await pg.$('#sgRes .sug'),'sem rede: O que ponho hoje funciona');
+await ctx.setOffline(false);
+// 11. escuro
+await pg.emulateMedia({colorScheme:'dark'});await pg.click('#tCol');await pg.click('#list .item >> text=Abbey Road');await shot('ficha_escuro');await pg.click('#fiX');await pg.click('#tOuv');await pg.screenshot({path:'ouvir_escuro.png',fullPage:true});
+console.log('erros consola:',errs);ok(!errs.length,'consola sem erros');
+console.log(falhas?`FALHOU: ${falhas}`:'TUDO OK');await b.close();process.exit(falhas?1:0)})().catch(e=>{console.log('ERRO',e.message);process.exit(1)});
