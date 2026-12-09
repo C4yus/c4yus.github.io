@@ -51,6 +51,18 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--pink);outline-offse
 .bar i{display:block;height:100%;width:0;background:var(--pink)}
 .res{margin-top:22px;background:var(--card);border-radius:18px;padding:18px;box-shadow:0 2px 0 var(--line)}
 .res h2{font-size:26px;margin-bottom:6px}
+.verd{display:flex;gap:12px;align-items:center;margin-bottom:12px}.verd h2{font-size:32px;margin:0}
+.verd i{flex:none;width:48px;height:48px;border-radius:50%;border:4px solid currentColor;display:grid;place-items:center;font-style:normal;font-weight:700;font-size:24px;line-height:1}
+.res.yes .verd{color:var(--ok)}.res.no .verd{color:var(--pink)}.res.maybe .verd{color:var(--warn)}.res.want .verd{color:var(--want)}
+.cmp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:4px}
+.cmp figure{margin:0}.cmp img,.cmp .ph{display:block;width:100%;height:auto;aspect-ratio:1;border-radius:10px;object-fit:cover}
+.cmp figcaption{font-size:13px;color:var(--soft);margin-top:4px}
+.pick{display:block;border:0;padding:0;background:none;text-align:left;border-radius:10px}
+.pick b{display:block;font-size:14px;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pick span{display:block;font-size:13px;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick em{display:inline-flex;align-items:center;min-height:36px;margin-top:4px;padding:0 12px;border-radius:10px;background:var(--cob2);color:#fff;font-style:normal;font-weight:700;font-size:14px}
+.nm{margin:12px 0 0}.nm b{display:block;font-size:18px}.nm span{color:var(--soft);font-size:14px}
+.ou{display:flex;align-items:center;gap:12px;margin:24px 0 8px;color:var(--soft);font-size:14px}.ou::before,.ou::after{content:"";flex:1;height:2px;background:var(--line)}
+.tok{color:var(--ok);font-style:normal;font-weight:700}
 .res.want h2{color:var(--want)}.tq{color:var(--want);font-style:normal;font-weight:700}
 .gem{margin-top:14px;padding-top:12px;border-top:2px solid var(--line)}.gem p{margin:4px 0 0}
 .f small{font-weight:400;color:var(--soft)}
@@ -107,6 +119,9 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--pink);outline-offse
   <div class="bar" id="bar" hidden><i id="barI"></i></div>
   <p class="hint" id="hint">Fotografa a capa de frente, a ocupar quase toda a foto.</p>
   <label class="quick"><input type="checkbox" id="quick"> Registo rápido: guardar logo os discos novos</label>
+  <div class="ou">ou procura pelo nome</div>
+  <div class="search"><input id="q2" type="search" placeholder="Artista ou álbum (pode ter erros)" aria-label="Procurar pelo nome na coleção e na lista de desejos" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+  <div class="list" id="list2"></div>
   <div id="res"></div>
   <div id="nag1"></div>
 </section>
@@ -164,13 +179,13 @@ button{cursor:pointer}:focus-visible{outline:3px solid var(--pink);outline-offse
 </div>
 <div class="toast" id="toast" hidden><span id="tMsg"></span><button id="tUndo" hidden>Desfazer</button></div>
 
+<script src="pesquisa.js"></script>
 <script src="core.js"></script>
 <script>
 {
 const SURE=40, MAYBE=20; // pontos coincidentes: ≥40 é o mesmo disco; 20–39 talvez
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
-const norm=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/^the\s+/,'').replace(/[^a-z0-9]+/g,' ').trim();
 let view='col',items=[],editId=null,pend=null,lastDel=null,tTimer,C=null;
 
 /* ---------- armazenamento no telemóvel (IndexedDB) ---------- */
@@ -223,6 +238,10 @@ async function readPhoto(file){
 const capImg=t=>t&&String(t).startsWith('data:image/jpeg')?`<img src="${esc(t)}" alt="">`:'<div class="ph"></div>';
 const title=v=>v.album||v.artista?esc(v.album||'(álbum por preencher)'):'Disco sem nome';
 const sub=v=>`${esc(v.artista||'artista por preencher')}${v.ano?' · '+esc(v.ano):''} · ${esc(v.formato||'LP')}${v.quero?' · <em class="tq">lista de desejos</em>':''}`;
+const verd=(ic,t)=>`<div class="verd"><i aria-hidden="true">${ic}</i><h2>${t}</h2></div>`;
+const fig=(src,cap)=>`<figure>${capImg(src)}<figcaption>${cap}</figcaption></figure>`;
+const cmp=(ph,v)=>`<div class="cmp">${fig(ph.capa,'A tua foto')}${fig(v.capa,v.quero?'Na lista de desejos':'Na coleção')}</div>`;
+const nome=v=>`<p class="nm"><b>${title(v)}</b><span>${sub(v)}</span></p>`;
 const recHtml=v=>`<div class="rec">${capImg(v.capa)}<div><b>${title(v)}</b><span>${sub(v)}</span></div></div>`;
 
 /* ---------- lista ---------- */
@@ -230,14 +249,27 @@ function sorted(){return [...items].sort((a,b)=>(norm(a.artista)||'~').localeCom
 function render(){
   $('cnt').textContent=items.filter(v=>!v.quero).length;$('cntW').textContent=items.filter(v=>v.quero).length;nag();
   if($('pCol').hidden)return;
-  const q=norm($('q').value),w=view==='quero';
-  const rows=sorted().filter(v=>!!v.quero===w&&(!q||norm(v.artista+' '+v.album+' '+v.notas).includes(q)));
+  const q=norm($('q').value),w=view==='quero',f=procurar(q);
+  let rows=sorted().filter(v=>!!v.quero===w).map(v=>[f(v),v]).filter(x=>x[0]>0);
+  if(q)rows.sort((a,b)=>b[0]-a[0]);   // com pesquisa: os que batem melhor primeiro
+  rows=rows.map(x=>x[1]);
   if(!rows.length){$('list').innerHTML=`<p class="empty">${q?'Nenhum disco com esse nome.':w?'A lista de desejos está vazia. Toca em + para acrescentar um disco que queres. Com uma foto da capa (pode ser uma imagem da internet), a app avisa quando o encontrares numa loja.':'Ainda não há discos. Fotografa o primeiro no separador Verificar.'}</p>`;return}
   let last='';
   $('list').innerHTML=rows.map(v=>{const L=(norm(v.artista)[0]||'?').toUpperCase();const h=L!==last&&!q?`<div class="letter">${L==='?'?'Por preencher':esc(L)}</div>`:'';last=L;
     return h+`<button class="item" data-id="${esc(v.id)}">${capImg(v.capa)}<div><b>${title(v)}</b><span>${sub(v)}</span></div></button>`}).join('');
 }
 $('q').oninput=render;
+/* pesquisa pelo nome no separador Verificar (coleção e desejos juntos), para capas lisas ou quando a foto falha */
+function render2(){
+  const t=$('q2').value,q=norm(t);if(!q){$('list2').innerHTML='';return}
+  $('res').innerHTML='';
+  const f=procurar(q),rows=sorted().map(v=>[f(v),v]).filter(x=>x[0]>0).sort((a,b)=>b[0]-a[0]).slice(0,8).map(x=>x[1]);
+  if(!rows.length){$('list2').innerHTML=`<div class="res no">${verd('✕','Ainda não tem')}<p class="small">Nenhum disco com esse nome na coleção nem na lista de desejos.</p><div class="row"><button class="btn pk" id="q2have">Comprei, acrescentar</button><button class="btn alt" id="q2want">Pôr na lista de desejos</button></div></div>`;
+    $('q2have').onclick=()=>openForm(null,{});$('q2want').onclick=()=>openForm(null,{quero:true});return}
+  $('list2').innerHTML=rows.map(v=>`<button class="item" data-id="${esc(v.id)}">${capImg(v.capa)}<div><b>${title(v)}</b><span>${v.quero?'':'<em class="tok">Já tem</em> · '}${sub(v)}</span></div></button>`).join('');
+}
+$('q2').oninput=render2;
+$('list2').onclick=e=>{const b=e.target.closest('.item');if(b)openForm(items.find(v=>v.id===b.dataset.id))};
 $('list').onclick=e=>{const b=e.target.closest('.item');if(b)openForm(items.find(v=>v.id===b.dataset.id))};
 $('add').onclick=()=>openForm(null,{quero:view==='quero'});
 
@@ -256,7 +288,7 @@ $('form').onsubmit=async e=>{e.preventDefault();
   const old=editId?items.find(v=>v.id===editId):null;
   const rec={...(old||{}),id:editId||newId(),artista:$('fA').value.trim(),album:$('fB').value.trim(),ano:$('fY').value.trim(),formato:$('fF').value,notas:$('fN').value.trim(),quero:$('fS').value==='1',capa:pend?pend.capa:'',feat:pend?pend.feat:null,criado:old?.criado||Date.now()};
   if(!editId&&(rec.artista||rec.album)){const dup=items.find(v=>norm(v.artista)===norm(rec.artista)&&norm(v.album)===norm(rec.album));if(dup){toast(dup.quero?'Esse disco já está na lista de desejos':'Esse disco já está na coleção');openForm(dup);return}}
-  try{await save(rec);$('sheet').hidden=true;toast(editId?'Alterações guardadas':rec.quero?'Acrescentado à lista de desejos':'Disco acrescentado');if(!editId)$('res').innerHTML=''}catch{toast('Não foi possível guardar')}};
+  try{await save(rec);$('sheet').hidden=true;toast(editId?'Alterações guardadas':rec.quero?'Acrescentado à lista de desejos':'Disco acrescentado');if(!editId){$('res').innerHTML='';$('q2').value='';$('list2').innerHTML=''}}catch{toast('Não foi possível guardar')}};
 $('fD').onclick=async()=>{const v=items.find(x=>x.id===editId);if(!v)return;
   if($('fD').dataset.sure!=='1'){$('fD').dataset.sure='1';$('fD').textContent='Confirmar?';setTimeout(()=>{$('fD').dataset.sure='';$('fD').textContent='Apagar'},3000);return}
   $('fD').dataset.sure='';$('fD').textContent='Apagar';
@@ -267,8 +299,19 @@ $('tUndo').onclick=async()=>{if(!lastDel)return;try{await save(lastDel);toast('D
 function busy(on,txt){$('disc').classList.toggle('spin',on);$('lab').textContent=txt;$('bar').hidden=!on;$('barI').style.width='0'}
 function showRes(cls,html){$('res').innerHTML=`<div class="res ${cls}">${html}</div>`}
 const tick=()=>new Promise(r=>setTimeout(r,0));
+// Disco encontrado: resposta em grande e a capa guardada ao lado da foto, para confirmar com o olho.
+function showMatch(ph,top,o={}){
+  const others=o.others||[],note=o.note?`<p class="small">${o.note}</p>`:'',notas=top.notas?`<p class="small">${esc(top.notas)}</p>`:'';
+  if(top.quero){
+    showRes('want',`${verd('♥','Está na lista de desejos!')}${cmp(ph,top)}${nome(top)}${note}${notas}<div class="row"><button class="btn pk" id="got">Comprei! Passar para a coleção</button><button class="btn alt" id="see">Ver ficha</button></div><p class="small">Ainda não tem este disco.</p>`);
+    $('see').onclick=()=>openForm(top);
+    $('got').onclick=async()=>{try{const up={...top,quero:false,comprado:Date.now()};if(!up.feat&&ph.feat){up.feat=ph.feat;up.capa=ph.capa}await save(up);showRes('yes',`${verd('✓','Agora já tem!')}${recHtml(up)}<p class="small">Saiu da lista de desejos e entrou na coleção.</p>`)}catch{toast('Não foi possível guardar')}};
+    return}
+  showRes('yes',`${verd('✓','Já tem este!')}${cmp(ph,top)}${nome(top)}${note}${notas}${others.length?`<p class="small">Parecido também com:</p>${others.map(recHtml).join('')}<p class="small">Se for uma edição diferente, acrescenta-a.</p>`:''}<div class="row"><button class="btn alt" id="see">Ver ficha</button><button class="btn alt" id="addAny">Não é este, acrescentar</button></div><p class="small">Volumes da mesma série podem ter capas quase iguais: confirma pela foto.</p>`);
+  $('see').onclick=()=>openForm(top);$('addAny').onclick=()=>openForm(null,ph);
+}
 $('cam').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;
-  $('res').innerHTML='';busy(true,'A preparar…');
+  $('res').innerHTML='';$('q2').value='';$('list2').innerHTML='';busy(true,'A preparar…');
   try{
     const ph=await readPhoto(file);
     if(!ph.feat){busy(false,'Fotografar capa');showRes('no','<h2>Reconhecimento indisponível</h2><p>Não consegui carregar o reconhecimento. Verifica a ligação à internet e tenta outra vez.</p><div id="gem"></div>');askGemini(ph,[]);return}
@@ -279,24 +322,19 @@ $('cam').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(!f
     sc.sort((a,b)=>b[0]-a[0]);busy(false,'Fotografar capa');
     const sure=sc.filter(x=>x[0]>=SURE),maybe=sc.filter(x=>x[0]>=MAYBE&&x[0]<SURE).slice(0,3);
     if(sure.length){
-      const top=sure[0][1],others=sure.slice(1,3).filter(x=>x[0]>=sure[0][0]*.5);
-      if(top.quero){
-        showRes('want',`<h2>Está na lista de desejos!</h2>${recHtml(top)}${top.notas?`<p class="small">${esc(top.notas)}</p>`:''}<div class="row"><button class="btn pk" id="got">Comprei! Passar para a coleção</button><button class="btn alt" id="see">Ver ficha</button></div><p class="small">Ainda não tem este disco.</p>`);
-        $('see').onclick=()=>openForm(top);
-        $('got').onclick=async()=>{try{await save({...top,quero:false,comprado:Date.now()});showRes('yes',`<h2>Agora já tem!</h2>${recHtml({...top,quero:false})}<p class="small">Saiu da lista de desejos e entrou na coleção.</p>`)}catch{toast('Não foi possível guardar')}};
-        return;
-      }
-      showRes('yes',`<h2>Já tem este!</h2>${recHtml(top)}${top.notas?`<p class="small">${esc(top.notas)}</p>`:''}${others.length?`<p class="small">Parecido também com:</p>${others.map(x=>recHtml(x[1])).join('')}<p class="small">Se for uma edição diferente, acrescenta-a.</p>`:''}<div class="row"><button class="btn alt" id="see">Ver ficha</button><button class="btn alt" id="addAny">Não é este, acrescentar</button></div><p class="small">Volumes da mesma série podem ter capas quase iguais: confirma pela foto.</p>`);
-      $('see').onclick=()=>openForm(top);$('addAny').onclick=()=>openForm(null,ph);
+      const top=sure[0][1],others=sure.slice(1,3).filter(x=>x[0]>=sure[0][0]*.5).map(x=>x[1]);
+      showMatch(ph,top,{others});
     }else if(maybe.length){
-      showRes('maybe',`<h2>Talvez já tenha</h2><p class="small">A foto parece-se com ${maybe.length>1?'estes discos':'este disco'}. Compara as capas:</p>${maybe.map(x=>recHtml(x[1])).join('')}<div class="row"><button class="btn pk" id="addIt">Não é, acrescentar</button></div><p class="small">Para ter a certeza, tira outra foto mais de frente e com luz.</p><div id="gem"></div>`);
-      $('addIt').onclick=()=>openForm(null,ph);askGemini(ph,maybe.map(x=>x[1]));
+      const c=maybe.map(x=>x[1]);
+      showRes('maybe',`${verd('?','Talvez já tenha')}<p class="small">Compara a tua foto com ${c.length>1?'estes discos':'este disco'} e toca no certo.</p><div class="cmp">${fig(ph.capa,'A tua foto')}${c.map((v,i)=>`<button class="pick" data-i="${i}">${capImg(v.capa)}<b>${title(v)}</b><span>${esc(v.artista||'artista por preencher')}${v.quero?' · lista de desejos':''}</span><em>É este</em></button>`).join('')}</div><div class="row"><button class="btn pk" id="addIt">Nenhum destes, acrescentar</button></div><p class="small">Na dúvida, tira outra foto mais de frente e com luz, ou procura pelo nome.</p><div id="gem"></div>`);
+      $('res').querySelectorAll('.pick').forEach(b=>b.onclick=()=>showMatch(ph,c[+b.dataset.i],{note:'Escolhido por ti.'}));
+      $('addIt').onclick=()=>openForm(null,ph);askGemini(ph,c);
     }else if($('quick').checked){
       const rec={id:newId(),artista:'',album:'',ano:'',formato:'LP',notas:'',capa:ph.capa,feat:ph.feat,criado:Date.now()};
-      await save(rec);showRes('no',`<h2>Disco novo guardado</h2>${recHtml(rec)}<p class="small">Os nomes podem ser preenchidos depois, na Coleção.</p><div class="row"><button class="btn alt" id="nm">Pôr nome agora</button></div><div id="gem"></div>`);
+      await save(rec);showRes('no',`${verd('+','Disco novo guardado')}${recHtml(rec)}<p class="small">Os nomes podem ser preenchidos depois, na Coleção.</p><div class="row"><button class="btn alt" id="nm">Pôr nome agora</button></div><div id="gem"></div>`);
       $('nm').onclick=()=>openForm(items.find(v=>v.id===rec.id)||rec);askGemini(ph,[],rec);
     }else{
-      showRes('no',`<h2>Ainda não tem</h2><div class="rec">${capImg(ph.capa)}<div><b>Disco novo</b><span>Não há nenhum parecido na coleção${pool.length?'':' (ainda está vazia)'}.</span></div></div><div class="row"><button class="btn pk" id="addIt">Acrescentar à coleção</button><button class="btn alt" id="wantIt">Pôr na lista de desejos</button></div><div id="gem"></div>`);
+      showRes('no',`${verd('✕','Ainda não tem')}<div class="rec">${capImg(ph.capa)}<div><b>Disco novo</b><span>Não há nenhum parecido na coleção nem na lista de desejos${pool.length?'':' (ainda estão vazias)'}.</span></div></div><div class="row"><button class="btn pk" id="addIt">Acrescentar à coleção</button><button class="btn alt" id="wantIt">Pôr na lista de desejos</button></div><div id="gem"></div>`);
       $('addIt').onclick=()=>openForm(null,ph);$('wantIt').onclick=()=>openForm(null,{...ph,quero:true});askGemini(ph,[]);
     }
   }catch(err){busy(false,'Fotografar capa');showRes('no',`<h2>Não deu</h2><p>Algo falhou ao ler a foto. Tenta outra vez.</p><p class="small">Detalhe: ${esc(err&&(err.message||err.name)||err)}</p>`)}
@@ -375,10 +413,8 @@ async function askGemini(ph,cand,rec){
     if(dup.length)box.innerHTML+=`<p class="small"><b>Atenção:</b> já ${dup[0].quero?'está na lista de desejos':'há um disco com este nome na coleção'}. Pode ser outra edição, ou o mesmo disco registado duas vezes.</p>`;
     return}
   const hits=byName(a,b),own=hits.find(v=>!v.quero),wish=hits.find(v=>v.quero);
-  if(own){showRes('yes',`<h2>Já tem este!</h2>${recHtml(own)}<p class="small">O Gemini diz que é ${dg}, e esse disco está na coleção.${cand.includes(own)?' Bate com a comparação das capas.':' Pode ser outra edição: confirma pela capa.'}</p><div class="row"><button class="btn alt" id="see">Ver ficha</button><button class="btn alt" id="addAny">Não é este, acrescentar</button></div>`);
-    $('see').onclick=()=>openForm(own);$('addAny').onclick=()=>openForm(null,ph);return}
-  if(wish){showRes('want',`<h2>Está na lista de desejos!</h2>${recHtml(wish)}<p class="small">O Gemini diz que é ${dg}. Ainda não tem este disco.</p><div class="row"><button class="btn pk" id="got">Comprei! Passar para a coleção</button></div>`);
-    $('got').onclick=async()=>{try{const up={...wish,quero:false,comprado:Date.now()};if(!up.feat&&ph.feat){up.feat=ph.feat;up.capa=ph.capa}await save(up);showRes('yes',`<h2>Agora já tem!</h2>${recHtml(up)}<p class="small">Saiu da lista de desejos e entrou na coleção.</p>`)}catch{toast('Não foi possível guardar')}};return}
+  if(own){showMatch(ph,own,{note:`O Gemini diz que é ${dg}, e esse disco está na coleção.${cand.includes(own)?' Bate com a comparação das capas.':' Pode ser outra edição: confirma pela capa.'}`});return}
+  if(wish){showMatch(ph,wish,{note:`O Gemini diz que é ${dg}.`});return}
   box.innerHTML=`<p>Segundo o Gemini: ${dg}.</p><p class="small">${cand.length?'Não é nenhum dos parecidos: este nome não está na coleção.':'Não está na coleção nem na lista de desejos.'} Ao acrescentar, os nomes já vão preenchidos.</p>`;
 }
 $('gemSave').onclick=async()=>{const k=$('gemK').value.trim();if(!k){toast('Cola primeiro a chave');return}
