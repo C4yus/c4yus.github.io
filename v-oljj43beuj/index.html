@@ -317,6 +317,9 @@ async function readPhoto(file){
   const cv=window.cv,src=cv.imread(scaled(im,640)),g=new cv.Mat();cv.cvtColor(src,g,cv.COLOR_RGBA2GRAY);const feat=C.features(g);src.delete();g.delete();
   return {capa:th,feat,big};
 }
+// Píxeis de uma miniatura (para a confirmação). null se não houver ou não abrir.
+async function pixels(url){if(!url||!String(url).startsWith('data:image/'))return null;
+  try{const im=new Image();im.src=url;await im.decode();const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;const g=c.getContext('2d');g.drawImage(im,0,0);return g.getImageData(0,0,c.width,c.height)}catch{return null}}
 const capImg=t=>t&&String(t).startsWith('data:image/jpeg')?`<img src="${esc(t)}" alt="">`:'<div class="ph"></div>';
 const title=v=>v.album||v.artista?esc(v.album||'(álbum por preencher)'):'Disco sem nome';
 const sub=v=>`${esc(v.artista||'artista por preencher')}${v.ano?' · '+esc(v.ano):''} · ${esc(v.formato||'LP')}${v.quero?' · <em class="tq">lista de desejos</em>':''}`;
@@ -407,7 +410,11 @@ $('cam').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(!f
     const pool=items.filter(v=>v.feat&&v.feat.n);
     $('lab').textContent=`A comparar com ${pool.length} discos…`;
     const sc=[];
-    for(let i=0;i<pool.length;i++){sc.push([C.score(ph.feat,pool[i].feat),pool[i]]);if(i%8===7){$('barI').style.width=(100*(i+1)/pool.length)+'%';await tick()}}
+    for(let i=0;i<pool.length;i++){const d=C.detalhe(ph.feat,pool[i].feat);sc.push([d.inl,pool[i],d.H]);if(i%8===7){$('barI').style.width=(100*(i+1)/pool.length)+'%';await tick()}}
+    sc.sort((a,b)=>b[0]-a[0]);
+    // Confirma os parecidos com as miniaturas: os pontos podem coincidir só no fundo (mesma mesa, mesma toalha).
+    const qT=await pixels(ph.capa);
+    for(const x of sc){if(x[0]<MAYBE)break;x[0]=C.ajusta(x[0],C.confere(x[2],ph.feat,x[1].feat,qT,await pixels(x[1].capa)),SURE)}
     sc.sort((a,b)=>b[0]-a[0]);busy(false,'Fotografar capa');
     const sure=sc.filter(x=>x[0]>=SURE),maybe=sc.filter(x=>x[0]>=MAYBE&&x[0]<SURE).slice(0,3);
     if(sure.length){
@@ -541,13 +548,13 @@ $('csv').onclick=()=>{
 };
 $('exp').onclick=()=>backup();
 async function backup(){
-  const out=items.map(v=>({...v,feat:v.feat?{n:v.feat.n,pts:b64(new Uint8Array(v.feat.pts.buffer,v.feat.pts.byteOffset,v.feat.pts.byteLength)),desc:b64(v.feat.desc)}:null}));
+  const out=items.map(v=>({...v,feat:v.feat?{n:v.feat.n,w:v.feat.w,h:v.feat.h,pts:b64(new Uint8Array(v.feat.pts.buffer,v.feat.pts.byteOffset,v.feat.pts.byteLength)),desc:b64(v.feat.desc)}:null}));
   const file=new File([JSON.stringify({app:'vinis',versao:1,discos:out})],`vinis-copia-${today()}.json`,{type:'application/json'});
   if(await shareFile(file,'Cópia dos vinis')){bkSet({data:Date.now(),mud:0});nag();toast('Cópia feita')}
 }
 $('imp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
   try{const j=JSON.parse(await f.text());if(j.app!=='vinis'||!Array.isArray(j.discos))throw 0;let n=0;
-    for(const v of j.discos){if(!v||!v.id)continue;const feat=v.feat?{n:v.feat.n,pts:new Float32Array(unb64(v.feat.pts).buffer),desc:unb64(v.feat.desc)}:null;
+    for(const v of j.discos){if(!v||!v.id)continue;const feat=v.feat?{n:v.feat.n,w:v.feat.w,h:v.feat.h,pts:new Float32Array(unb64(v.feat.pts).buffer),desc:unb64(v.feat.desc)}:null;
       await dbPut({...v,feat});n++}
     bkSet({mud:0});await reload();toast(`${n} discos repostos`)}catch{toast('Este ficheiro não é uma cópia válida')}};
 

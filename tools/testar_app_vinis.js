@@ -1,6 +1,6 @@
 // Teste completo da app dos vinis num iPhone simulado (Playwright + Chromium), com a Apple e o MusicBrainz simulados.
 // Cobre: ficha, faixas e lados, amostras, Ouvi hoje, memórias, modo a tocar, separador Ouvir, ligações,
-// desejos, MusicBrainz ocupado, cópia de segurança e CSV, Verificar, sem rede e modo escuro.
+// desejos, MusicBrainz ocupado, cópia de segurança e CSV, Verificar, sem rede, modo escuro e capas diferentes na mesma mesa.
 // Como se corre (raiz do repo): python3 -m http.server 8765  e noutro terminal  node tools/testar_app_vinis.js
 // Precisa de: npm i playwright (ou o Playwright já instalado). Capturas e ficheiros ficam em ~/vinis-teste.
 const os=require('os'),path=require('path');
@@ -162,5 +162,30 @@ await pg.click('#tOuv');await pg.click('#sgGo');ok(await pg.$('#sgRes .sug'),'se
 await ctx.setOffline(false);
 // 11. escuro
 await pg.emulateMedia({colorScheme:'dark'});await pg.click('#tCol');await pg.click('#list .item >> text=Abbey Road');await shot('ficha_escuro');await pg.click('#fiX');await pg.click('#tOuv');await pg.screenshot({path:'ouvir_escuro.png',fullPage:true});
+// 12. mesma mesa (erro de 10/12/2026: Dire Straits e Bublé fotografados no mesmo sítio davam "Já tem")
+await pg.emulateMedia({colorScheme:'light'});
+const mesa=await pg.evaluate(async capas=>{const load=u=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.src=u});
+  let seed=99;const r=()=>(seed=(seed*1103515245+12345)%2147483648)/2147483648;
+  const fundo=document.createElement('canvas');fundo.width=1200;fundo.height=1600;const f=fundo.getContext('2d');f.fillStyle='#eee';f.fillRect(0,0,1200,1600);
+  f.fillStyle='#b01818';f.fillRect(820,0,380,1600);
+  for(let y=0;y<1600;y+=110)for(let x=830;x<1200;x+=120){f.fillStyle='#1b6b2a';f.beginPath();f.ellipse(x+40,y+50,40,18,r()*3,0,7);f.fill();f.fillStyle='#d22';f.beginPath();f.arc(x+30,y+30,14,0,7);f.fill()}
+  for(let i=0;i<40;i++){f.fillStyle=`hsl(${r()*360},60%,50%)`;f.fillRect(r()*1200,r()*1600,10+r()*70,10+r()*70)}
+  const foto=async(k,dx,rot)=>{const c=document.createElement('canvas');c.width=1200;c.height=1600;const g=c.getContext('2d');g.drawImage(fundo,0,0);
+    g.save();g.translate(420+dx,800+dx);g.rotate(rot);g.drawImage(await load(capas[k]),-400,-400,800,800);g.restore();return c.toDataURL('image/jpeg',.85)};
+  return [await foto(5,0,0),await foto(4,6,.01),await foto(5,-8,-.015)]},capas);
+mesa.forEach((u,i)=>fs.writeFileSync(`mesa${i}.jpg`,Buffer.from(u.split(',')[1],'base64')));
+await pg.click('#tCol');await pg.click('#add');await pg.setInputFiles('#fPic','mesa0.jpg');
+await pg.waitForFunction(()=>/reconhecimento/.test(document.getElementById('fCap').textContent),null,{timeout:120000});
+await pg.fill('#fA','Teste');await pg.fill('#fB','Na mesa');await pg.click('#form button[type=submit]');await pg.waitForTimeout(300);
+const verif=async f=>{await pg.click('#tChk');await pg.evaluate(()=>document.getElementById('res').innerHTML='');await pg.setInputFiles('#cam',f);await pg.waitForSelector('#res .res',{timeout:60000});return pg.$eval('#res',e=>e.innerText)};
+for(const antigo of [false,true]){
+  if(antigo){await pg.evaluate(()=>new Promise(r=>{const q=indexedDB.open('vinis');q.onsuccess=()=>{const t=q.result.transaction('discos','readwrite'),st=t.objectStore('discos');
+    st.getAll().onsuccess=e=>{for(const v of e.target.result)if(v.album==='Na mesa'){delete v.feat.w;delete v.feat.h;st.put(v)}};t.oncomplete=r}}));await pg.reload();await pg.waitForSelector('#tChk')}
+  const q=antigo?' (foto guardada antes desta versão)':'';
+  const r1=await verif('mesa1.jpg');ok(!/Já tem/.test(r1)&&!/Na mesa/.test(r1),'mesma mesa, capa diferente: não diz "Já tem" nem sugere o outro'+q+' ['+r1.split('\n')[0]+']');
+  const r2=await verif('mesa2.jpg');ok(/Já tem/.test(r2)&&/Na mesa/.test(r2),'mesma mesa, a mesma capa outra vez: "Já tem"'+q);
+}
+await shot('mesa_resultado');
+ok(ab.feat&&ab.feat.w>0&&ab.feat.h>0,'cópia guarda o tamanho da foto (para a confirmação)');
 console.log('erros consola:',errs);ok(!errs.length,'consola sem erros');
 console.log(falhas?`FALHOU: ${falhas}`:'TUDO OK');await b.close();process.exit(falhas?1:0)})().catch(e=>{console.log('ERRO',e.message);process.exit(1)});
