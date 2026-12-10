@@ -16,6 +16,7 @@ h1{font-size:22px}table{border-collapse:collapse;margin:8px 0 16px}td,th{border:
   Teste do reconhecimento da app dos vinis (v-oljj43beuj).
   Faz capas falsas, "fotografa-as" duas vezes (perspetiva, luz, desfoque, ruído, JPEG, mesa por trás)
   e corre o mesmo código da app (core.js, limites SURE e MAYBE copiados do index.html).
+  Desde 10/12/2026 também põe capas diferentes no mesmo sítio de uma mesa cheia de desenho: não podem dar "Já tem".
   Abrir no Chrome (duplo clique) ou sem janela:
     chrome --headless=new --virtual-time-budget=600000 --dump-dom file:///.../tools/testar_vinis.html
   No fim o título da página diz "OK" ou "FALHOU". Opção ?n=60 muda o número de capas.
@@ -54,13 +55,13 @@ function cover(kind,base){
   return {canvas:c,seed:s0};
 }
 // "Foto" da capa: mesa por trás, perspetiva, rotação, luz, desfoque, ruído e JPEG
-async function photo(cv,cvs){
+async function photo(cv,cvs,fundo,pos){ // fundo e pos: mesma mesa e mesmo sítio para várias capas
   const W=1200,H=1600,src=cv.imread(cvs),dst=new cv.Mat();
-  const sz=R(.7,.9)*W,cx=W/2+R(-60,60),cy=H/2+R(-80,80),j=()=>R(-.07,.07)*sz;
+  const sz=pos?pos.sz:R(.7,.9)*W,cx=pos?pos.cx+R(-15,15):W/2+R(-60,60),cy=pos?pos.cy+R(-15,15):H/2+R(-80,80),j=()=>R(-.07,.07)*sz*(pos?.3:1);
   const q=[cx-sz/2+j(),cy-sz/2+j(),cx+sz/2+j(),cy-sz/2+j(),cx+sz/2+j(),cy+sz/2+j(),cx-sz/2+j(),cy+sz/2+j()];
   const a=cv.matFromArray(4,1,cv.CV_32FC2,[0,0,600,0,600,600,0,600]),b=cv.matFromArray(4,1,cv.CV_32FC2,q),M=cv.getPerspectiveTransform(a,b);
   const t=document.createElement('canvas');t.width=W;t.height=H;const g=t.getContext('2d');
-  g.fillStyle=`hsl(30,${R(10,40)|0}%,${R(20,60)|0}%)`;g.fillRect(0,0,W,H);for(let i=0;i<300;i++){g.fillStyle=`rgba(0,0,0,${R(0,.08)})`;g.fillRect(0,R(0,H),W,R(1,6))}
+  if(fundo)g.drawImage(fundo,0,0);else{g.fillStyle=`hsl(30,${R(10,40)|0}%,${R(20,60)|0}%)`;g.fillRect(0,0,W,H);for(let i=0;i<300;i++){g.fillStyle=`rgba(0,0,0,${R(0,.08)})`;g.fillRect(0,R(0,H),W,R(1,6))}}
   const bg=cv.imread(t);cv.warpPerspective(src,dst,M,new cv.Size(W,H),cv.INTER_LINEAR,cv.BORDER_TRANSPARENT,new cv.Scalar());
   const mask=new cv.Mat.zeros(H,W,cv.CV_8UC1),pts=cv.matFromArray(4,1,cv.CV_32SC2,q.map(Math.round)),v=new cv.MatVector();v.push_back(pts);cv.fillPoly(mask,v,new cv.Scalar(255));
   dst.copyTo(bg,mask);
@@ -70,6 +71,18 @@ async function photo(cv,cvs){
   const n=t.getContext('2d'),id=n.getImageData(0,0,W,H),d=id.data;for(let i=0;i<d.length;i+=4){const e=R(-12,12);d[i]+=e;d[i+1]+=e;d[i+2]+=e}n.putImageData(id,0,0);
   const im=new Image();im.src=t.toDataURL('image/jpeg',R(.6,.85));await im.decode();return im;
 }
+// Mesa cheia de desenho (toalha de Natal, tesoura, base de copo), como na foto do erro de 10/12/2026
+function toalha(){const c=document.createElement('canvas');c.width=1200;c.height=1600;const g=c.getContext('2d');g.fillStyle='#eee';g.fillRect(0,0,1200,1600);
+  g.fillStyle='#b01818';g.fillRect(820,0,380,1600);
+  for(let y=0;y<1600;y+=110)for(let x=830;x<1200;x+=120){g.fillStyle='#1b6b2a';g.beginPath();g.ellipse(x+40,y+50,40,18,R(0,3),0,7);g.fill();g.fillStyle='#d22';g.beginPath();g.arc(x+30,y+30,14,0,7);g.fill();g.strokeStyle='#ffd';g.lineWidth=3;g.beginPath();g.moveTo(x,y+80);g.lineTo(x+90,y+10);g.stroke()}
+  for(let i=0;i<40;i++){g.fillStyle=col();g.fillRect(R(0,1200),R(0,1600),R(10,80),R(10,80))}
+  g.fillStyle='#222';g.beginPath();g.arc(1050,1300,90,0,7);g.fill();g.fillStyle='#345';g.fillRect(0,1300,200,300);return c}
+// Igual à app: miniatura 200x200 do quadrado central e os píxeis dela
+function thumb(im){const s=Math.min(im.naturalWidth,im.naturalHeight)*.9,c=document.createElement('canvas');c.width=c.height=200;c.getContext('2d').drawImage(im,(im.naturalWidth-s)/2,(im.naturalHeight-s)/2,s,s,0,0,200,200);return c.toDataURL('image/jpeg',.72)}
+async function pixels(url){const im=new Image();im.src=url;await im.decode();const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;const g=c.getContext('2d');g.drawImage(im,0,0);return g.getImageData(0,0,c.width,c.height)}
+// Igual à app: pontos, e confirmação com as miniaturas quando chega a "talvez"
+async function ler(cv,C,im){const f=feat(cv,C,im);f.t=await pixels(thumb(im));return f}
+function comparar(C,q,s){const d=C.detalhe(q,s);return d.inl<MAYBE?d.inl:C.ajusta(d.inl,C.confere(d.H,q,s,q.t,s.t),SURE)}
 // Igual à app: reduzir a 640 px, cinzento, ORB
 function feat(cv,C,im){const k=Math.min(1,640/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);
   const s=cv.imread(c),g=new cv.Mat();cv.cvtColor(s,g,cv.COLOR_RGBA2GRAY);const f=C.features(g);s.delete();g.delete();return f}
@@ -82,22 +95,29 @@ async function run(cv){
   for(let i=0;i<covers.length;i++){$('estado').textContent=`A fotografar capa ${i+1} de ${covers.length}…`;await tick();
     const p1=await photo(cv,covers[i].canvas),p2=await photo(cv,covers[i].canvas);
     if(i<4||covers[i].tipo==='série'){p1.title=covers[i].nome;$('fotos').append(p1)}
-    const t0=performance.now();A.push(feat(cv,C,p1));B.push(feat(cv,C,p2));tf+=(performance.now()-t0)/2}
+    const t0=performance.now();A.push(await ler(cv,C,p1));B.push(await ler(cv,C,p2));tf+=(performance.now()-t0)/2}
   // cada foto nova (B) contra todas as registadas (A), como na app
   let ts=0,np=0;const res=[],outros=[];
   for(let i=0;i<B.length;i++){$('estado').textContent=`A comparar ${i+1} de ${B.length}…`;await tick();
-    const sc=A.map((a,j)=>{const t0=performance.now(),v=C.score(B[i],a);ts+=performance.now()-t0;np++;return [v,j]});
+    const sc=A.map((a,j)=>{const t0=performance.now(),v=comparar(C,B[i],a);ts+=performance.now()-t0;np++;return [v,j]});
     sc.filter(x=>x[1]!==i).forEach(x=>outros.push({v:x[0],i,j:x[1]}));
     sc.sort((x,y)=>y[0]-x[0]);const mine=sc.find(x=>x[1]===i)[0],top=sc[0];
     let r;if(top[0]>=SURE)r=top[1]===i?'certo':'errado';else if(mine>=MAYBE)r='talvez';else if(top[0]>=MAYBE)r='talvez errado';else r='não reconheceu';
     res.push({c:covers[i],mine,top,r,pts:B[i].n})}
+  // Mesmo fundo: duas capas diferentes no mesmo sítio da mesma mesa não podem dar "Já tem";
+  // a mesma capa tirada duas vezes nesse sítio tem de continuar a dar.
+  const fundo=[];for(let k=0;k<10;k++){$('estado').textContent=`Mesma mesa: par ${k+1} de 10…`;await tick();
+    const t=toalha(),pos={sz:R(.6,.72)*1200,cx:R(380,440),cy:R(700,900)},c1=covers[2*k].canvas,c2=covers[2*k+1].canvas;
+    const a=await ler(cv,C,await photo(cv,c1,t,pos)),b=await ler(cv,C,await photo(cv,c2,t,pos)),a2=await ler(cv,C,await photo(cv,c1,t,pos));
+    fundo.push({sem:C.score(b,a),dif:comparar(C,b,a),igual:comparar(C,a2,a)})}
+  const fundoErr=fundo.filter(x=>x.dif>=SURE).length,fundoTalvez=fundo.filter(x=>x.dif>=MAYBE&&x.dif<SURE).length,fundoIgual=fundo.filter(x=>x.igual>=SURE).length,fundoSem=fundo.filter(x=>x.sem>=SURE).length;
   const normal=res.filter(x=>x.c.tipo!=='série'),cnt=k=>normal.filter(x=>x.r===k).length;
   const tipoMed=t=>{const l=res.filter(x=>x.c.tipo===t).map(x=>x.mine).sort((a,b)=>a-b);return l.length?`${l[0]} / ${l[l.length>>1]} / ${l[l.length-1]}`:'-'};
   const outrosSeriesFora=outros.filter(o=>!(covers[o.i].tipo==='série'&&covers[o.j].tipo==='série'));
   const maxOutro=Math.max(...outrosSeriesFora.map(o=>o.v)),acimaMaybe=outrosSeriesFora.filter(o=>o.v>=MAYBE).length;
   const msPar=ts/np, seg500=(msPar*500/1000).toFixed(1);
   const acertos=cnt('certo')/normal.length;
-  const passou=cnt('errado')===0&&acertos>=.9&&maxOutro<SURE;
+  const passou=cnt('errado')===0&&acertos>=.9&&maxOutro<SURE&&fundoErr===0&&fundoIgual>=9;
   const serie=res.filter(x=>x.c.tipo==='série').map(x=>`${x.c.nome}: ${x.r==='certo'?'reconheceu o certo':x.r} (o próprio ${x.mine}, o melhor ${x.top[0]} = ${covers[x.top[1]].nome})`).join('<br>');
   $('out').innerHTML=`
   <p class="${passou?'ok':'ko'}">${passou?'OK':'FALHOU'}: ${cnt('certo')} de ${normal.length} capas reconhecidas como "Já tem" (${Math.round(acertos*100)} %), ${cnt('errado')} trocadas por outra.</p>
@@ -108,12 +128,16 @@ async function run(cv){
   <table><tr><th>Pontos coincidentes com a própria capa (mín. / mediana / máx.)</th><th></th></tr>
   <tr><td>Capas com formas e texto</td><td>${tipoMed('normal')}</td></tr><tr><td>Capas lisas com pouco texto</td><td>${tipoMed('simples')}</td></tr>
   <tr><td>Maior valor entre capas diferentes (tem de ficar abaixo de ${SURE}; abaixo de ${MAYBE} é o ideal)</td><td>${maxOutro} (${acimaMaybe} pares deram "talvez")</td></tr></table>
+  <table><tr><th>Mesma mesa cheia de desenho, mesmo sítio (10 pares)</th><th></th></tr>
+  <tr><td>Capas diferentes dadas como "Já tem" (tem de ser 0; sem a confirmação seriam ${fundoSem})</td><td>${fundoErr}</td></tr>
+  <tr><td>Capas diferentes que ficam em "Talvez"</td><td>${fundoTalvez}</td></tr>
+  <tr><td>A mesma capa tirada outra vez: "Já tem" (pelo menos 9)</td><td>${fundoIgual}</td></tr></table>
   <p><b>Série com capas quase iguais</b> (só informativo, a app já avisa):<br>${serie}</p>
   <table><tr><th>Velocidade</th><th></th></tr><tr><td>Ler uma foto</td><td>${tf/covers.length|0} ms</td></tr>
   <tr><td>Comparar com um disco</td><td>${msPar.toFixed(1)} ms</td></tr><tr><td>Comparar com 500 discos (estimativa, neste computador)</td><td>${seg500} s</td></tr></table>
   <p>Limites atuais: "Já tem" a partir de ${SURE}, "Talvez" de ${MAYBE} a ${SURE-1}. ${covers.length} capas, ${N} normais.</p>`;
   $('estado').textContent='Terminado.';document.title=(passou?'OK':'FALHOU')+' - teste dos vinis';
-  window.resultado={passou,acertos,errados:cnt('errado'),talvez:cnt('talvez'),falhou:cnt('não reconheceu'),maxOutro,acimaMaybe,msPar,msFoto:tf/covers.length,proprio:{normal:tipoMed('normal'),simples:tipoMed('simples')},serie:res.filter(x=>x.c.tipo==='série').map(x=>[x.r,x.mine,x.top[0]])};
+  window.resultado={passou,acertos,errados:cnt('errado'),talvez:cnt('talvez'),falhou:cnt('não reconheceu'),maxOutro,acimaMaybe,fundoErr,fundoTalvez,fundoIgual,fundoSem,msPar,msFoto:tf/covers.length,proprio:{normal:tipoMed('normal'),simples:tipoMed('simples')},serie:res.filter(x=>x.c.tipo==='série').map(x=>[x.r,x.mine,x.top[0]])};
 }
 const s=document.createElement('script');s.src='../v-oljj43beuj/opencv.js';
 s.onload=()=>{const cv=window.cv;const go=()=>run(cv).catch(e=>{$('estado').textContent='Erro: '+e;document.title='FALHOU - erro'});if(cv&&cv.Mat)go();else cv.onRuntimeInitialized=go};
