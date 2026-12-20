@@ -1,13 +1,14 @@
 // Guarda a app no telemóvel para funcionar sem rede (por exemplo dentro de uma loja).
-const CACHE = 'vinis-v10';
+const CACHE = 'vinis-v11';
 const FILES = ['./', './index.html', './core.js', './pesquisa.js', './musica.js', './opencv.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './heic2any.min.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
 
+// Só apaga caches antigas desta versão da app (a de testes vive no mesmo site com outra cache).
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k.startsWith(CACHE.replace(/\d+$/, ''))).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 // Página: tenta a rede primeiro (para receber versões novas) e usa a cópia guardada sem rede.
