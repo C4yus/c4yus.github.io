@@ -30,7 +30,7 @@ await ctx.route(/itunes\.apple\.com/,async r=>{net.itunes++;const u=decodeURICom
   if(u.includes('/search')){const k=key(u);const res=k?[{collectionId:ALB[k].id,collectionName:ALB[k].name,artistName:ALB[k].artist,primaryGenreName:ALB[k].genre,releaseDate:ALB[k].date,collectionViewUrl:'https://music.apple.com/pt/album/'+ALB[k].id},{collectionId:999,collectionName:'Karaoke Hits',artistName:'Karaoke'}]:[];
     return r.fulfill({json:{resultCount:res.length,results:res},headers:{'access-control-allow-origin':'*'}})}
   const id=+u.match(/id=(\d+)/)[1];const a=Object.values(ALB).find(x=>x.id===id);
-  r.fulfill({json:{results:[{wrapperType:'collection'},...a.tracks.map((t,i)=>({wrapperType:'track',kind:'song',trackName:t[0],trackTimeMillis:t[1],trackNumber:i+1,discNumber:1,previewUrl:'https://audio-ssl.itunes.apple.com/p'+id+'-'+i+'.m4a'}))]},headers:{'access-control-allow-origin':'*'}})});
+  r.fulfill({json:{results:[{wrapperType:'collection'},...a.tracks.map((t,i)=>({wrapperType:'track',kind:'song',trackName:t[0],trackTimeMillis:t[1],trackNumber:i+1,discNumber:1,previewUrl:'https://audio-ssl.itunes.apple.com/p'+id+'-'+i+'.m4a',trackViewUrl:'https://music.apple.com/pt/album/'+id+'?i='+i}))]},headers:{'access-control-allow-origin':'*'}})});
 await ctx.route(/audio-ssl\.itunes/,r=>r.fulfill({status:404}));
 await ctx.route(/musicbrainz\.org/,async r=>{net.mb++;if(net.down)return r.fulfill({status:503,headers:{'access-control-allow-origin':'*'}});const u=decodeURIComponent(r.request().url());net.bodies.push(u);
   if(u.includes('/release/?')){const k=key(u);const m=k&&MB[k];return r.fulfill({json:{releases:m?[{id:m.id,score:100,title:m.title,date:m.date,country:m.country}]:[]},headers:{'access-control-allow-origin':'*'}})}
@@ -73,6 +73,20 @@ ok(await pg.$$eval('#fiFx .pv',e=>e.length)===4,'faixas: 4 amostras de 30 s');
 ok((await pg.$eval('#fichaC .links a:last-child',a=>a.href))==='https://music.apple.com/pt/album/101','ficha: Apple Music passa a abrir o álbum certo');
 ok(/Rock/.test(await pg.$eval('#fichaC .fhead',e=>e.textContent))&&/1969/.test(await pg.$eval('#fichaC .fhead',e=>e.textContent)),'ficha: género e ano preenchidos');
 ok(net.bodies.every(u=>!/Leonovo|joao|Rodrigues@/i.test(u))&&net.bodies.some(u=>u.includes('Abbey Road')),'pedidos levam só artista e álbum');
+// links de cada música
+ok(await pg.$$eval('#fiFx .fl',e=>e.every(x=>x.hidden)),'música: links escondidos até tocar no nome');
+await pg.click('#fiFx .fn >> nth=0');
+const fl0=await pg.$$eval('#fiFx .fl:not([hidden]) a',as=>as.map(a=>[a.textContent,a.href,a.target,a.getBoundingClientRect().height,a.getBoundingClientRect().right]));
+ok(fl0.length===3&&fl0.map(x=>x[0]).join()==='Spotify,YouTube,Apple Music'&&fl0.every(x=>x[2]==='_blank'),'música: tocar no nome mostra Spotify, YouTube e Apple Music');
+ok(fl0[0][1]==='https://open.spotify.com/search/The%20Beatles%20Come%20Together'&&fl0[1][1]==='https://www.youtube.com/results?search_query=The%20Beatles%20Come%20Together','música: Spotify e YouTube procuram artista e música ('+fl0[0][1]+')');
+ok(/^https:\/\/music\.apple\.com\/pt\/album\/101\?i=\d$/.test(fl0[2][1]),'música: Apple Music abre a própria música ('+fl0[2][1]+')');
+ok(fl0.every(x=>x[3]>=44&&x[4]<=390),'música: botões com 44 px e dentro do ecrã do iPhone');
+ok(await pg.$eval('#fiFx .fn',b=>b.getAttribute('aria-expanded'))==='true','música: aria-expanded diz que está aberto');
+await shot('ficha_musica_links');
+await pg.click('#fiFx .fn >> nth=1');
+ok(await pg.$$eval('#fiFx .fl',e=>e.filter(x=>!x.hidden).length)===1&&await pg.$eval('#fiFx .fn',b=>b.getAttribute('aria-expanded'))==='false','música: abrir outra fecha a anterior');
+await pg.click('#fiFx .fn >> nth=1');
+ok(await pg.$$eval('#fiFx .fl',e=>e.every(x=>x.hidden)),'música: tocar outra vez fecha');
 await pg.click('#fiFx summary');await shot('ficha_faixas');
 await pg.click('#fiFx .pv >> nth=0');await pg.waitForTimeout(400);ok(/amostra/.test(await toastTxt()),'amostra sem rede/404 dá aviso e não rebenta');
 // 3. ouvi hoje + nota

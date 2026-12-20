@@ -12,6 +12,13 @@ ok(L.length===4&&L[0].url==='https://open.spotify.com/search/The%20Beatles%20Abb
 ok(L[2].url.includes('full%20album'),'links: YouTube procura o álbum completo');
 ok(M.linksStreaming({artista:'X',album:'Y',appleUrl:'https://music.apple.com/pt/album/1'})[3].url==='https://music.apple.com/pt/album/1','links: usa o link da Apple Music quando já o tem');
 ok(M.linksStreaming({}).length===0,'links: sem nomes não há links');
+const LF=M.linksFaixa({artista:'The Beatles',album:'Abbey Road'},{t:'Here Comes the Sun'});
+ok(LF.length===3&&LF[0].url==='https://open.spotify.com/search/The%20Beatles%20Here%20Comes%20the%20Sun','música: Spotify procura artista e música');
+ok(LF[1].url==='https://www.youtube.com/results?search_query=The%20Beatles%20Here%20Comes%20the%20Sun','música: YouTube procura artista e música');
+ok(LF[2].url==='https://music.apple.com/pt/search?term=The%20Beatles%20Here%20Comes%20the%20Sun','música: Apple Music por pesquisa sem link próprio');
+ok(M.linksFaixa({artista:'X'},{t:'Y',apple:'https://music.apple.com/pt/album/1?i=2'})[2].url==='https://music.apple.com/pt/album/1?i=2','música: Apple Music abre a própria música quando a Apple a deu');
+ok(M.linksFaixa({artista:'X'},{t:''}).length===0,'música: sem nome não há links');
+ok(M.linksFaixa({},{t:'Fado & Saudade?'})[0].url==='https://open.spotify.com/search/Fado%20%26%20Saudade%3F','música: sem artista usa só o nome, com & e ? codificados');
 
 // Escolha no iTunes
 const it=[
@@ -29,8 +36,9 @@ ok(M.escolherItunes(it,'Pink Floyd','The Wall').length===0,'iTunes: sem nada par
 ok(M.escolherItunes([{collectionId:9,collectionName:'Com Que Voz',artistName:'Amália Rodrigues'}],'Amalia Rodrigues','com que voz').length===1,'iTunes: acentos e maiúsculas não atrapalham');
 
 // Faixas do iTunes
-const fi=M.faixasItunes([{wrapperType:'collection'},{wrapperType:'track',kind:'song',trackName:'Something',trackTimeMillis:182000,trackNumber:2,discNumber:1,previewUrl:'p2'},{wrapperType:'track',kind:'song',trackName:'Come Together',trackTimeMillis:259000,trackNumber:1,discNumber:1,previewUrl:'p1'}]);
+const fi=M.faixasItunes([{wrapperType:'collection'},{wrapperType:'track',kind:'song',trackName:'Something',trackTimeMillis:182000,trackNumber:2,discNumber:1,previewUrl:'p2'},{wrapperType:'track',kind:'song',trackName:'Come Together',trackTimeMillis:259000,trackNumber:1,discNumber:1,previewUrl:'p1',trackViewUrl:'https://music.apple.com/pt/album/x?i=1'}]);
 ok(fi.length===2&&fi[0].t==='Come Together'&&fi[0].prev==='p1','iTunes: faixas por ordem e com amostra');
+ok(fi[0].apple==='https://music.apple.com/pt/album/x?i=1'&&fi[1].apple==='','iTunes: guarda o link de cada música');
 
 // MusicBrainz
 const rel={relations:[{type:'mastering','target-type':'artist',artist:{name:'Stan Ricker'}}],media:[{position:1,tracks:[
@@ -42,8 +50,9 @@ ok(mb.faixas.map(f=>f.lado).join('')==='AAB','MusicBrainz: lados A e B pelas let
 ok(mb.pessoas.find(p=>p.nome==='Geoff Emerick').papel==='engenharia de som','MusicBrainz: papel em português');
 ok(mb.pessoas.find(p=>p.nome==='George Harrison').papel==='electric guitar','MusicBrainz: instrumento como papel');
 ok(mb.pessoas.length===3,'MusicBrainz: pessoas sem repetir');
-const j=M.juntarFaixas(mb.faixas,[{t:'Come Together (Remastered 2009)',ms:259000,prev:'p1'},{t:'Something',ms:182000,prev:'p2'}]);
+const j=M.juntarFaixas(mb.faixas,[{t:'Come Together (Remastered 2009)',ms:259000,prev:'p1',apple:'a1'},{t:'Something',ms:182000,prev:'p2'}]);
 ok(j[0].prev==='p1'&&j[1].prev==='p2'&&!j[2].prev,'juntar: amostras do iTunes nas faixas do MusicBrainz');
+ok(j[0].apple==='a1'&&!j[1].apple&&!j[2].apple,'juntar: link da Apple de cada música passa para as faixas do MusicBrainz');
 const S=M.lados(j);
 ok(S.length===2&&S[0].lado==='A'&&S[0].faixas.length===2&&!S[0].aprox&&S[0].ms===438000,'lados: verdadeiros com duração');
 

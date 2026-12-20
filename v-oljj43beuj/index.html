@@ -105,6 +105,11 @@ h3{font-family:"Archivo Black",Archivo,sans-serif;font-weight:400;font-size:17px
 .fx li.now{font-weight:700}.fx li.now::before{content:"▶";color:var(--pink)}
 .pv{flex:none;width:44px;height:44px;border-radius:50%;border:0;background:var(--line);color:var(--ink);font-size:14px}
 .pv[aria-pressed=true]{background:var(--pink);color:#fff}
+.fx li{flex-wrap:wrap}
+.fx .fn{flex:1;min-width:0;min-height:44px;background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fx .fn[aria-expanded=true]{font-weight:700}
+.fx .fl{flex-basis:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:0 0 8px 28px}.fx .fl[hidden]{display:none}
+.fx .fl a{min-height:44px;display:flex;align-items:center;justify-content:center;border-radius:12px;box-shadow:inset 0 0 0 2px var(--line);color:var(--ink);font-weight:700;font-size:14px;text-decoration:none;text-align:center;padding:0 4px}
 .lnk{background:none;border:0;padding:0;color:var(--cob2);text-decoration:underline;font-size:14px;min-height:32px}
 @media (prefers-color-scheme:dark){.lnk{color:#aebcff}}
 details{margin-top:12px}summary{cursor:pointer;font-weight:700;min-height:40px;display:flex;align-items:center}
@@ -611,6 +616,12 @@ document.addEventListener('click',e=>{const b=e.target.closest('.pv');if(!b)retu
   audio=new Audio(b.dataset.prev);audBtn=b;b.setAttribute('aria-pressed','true');b.textContent='■';
   audio.onended=stopPrev;audio.play().catch(()=>{stopPrev();toast('Não consegui tocar a amostra (precisa de rede)')})});
 
+// Nome da música: mostra ou esconde os links dessa música (um de cada vez).
+document.addEventListener('click',e=>{const b=e.target.closest('.fx .fn');if(!b)return;
+  const box=b.parentNode.querySelector('.fl'),abrir=box.hidden;
+  b.closest('#fiFx,#fichaC').querySelectorAll('.fx .fl').forEach(x=>{x.hidden=true;x.parentNode.querySelector('.fn').setAttribute('aria-expanded','false')});
+  box.hidden=!abrir;b.setAttribute('aria-expanded',String(abrir))});
+
 /* ---------- ficha do disco ---------- */
 let fichaId=null;
 const diasDesde=t=>Math.floor((Date.now()-t)/864e5);
@@ -623,7 +634,8 @@ function fxHtml(v){
   if(!v.faixas||!v.faixas.length)return `<p class="small">Ainda sem lista de faixas.</p><div class="row"><button class="btn" id="fiFind">Procurar faixas e créditos</button></div><p class="small">Envia só o artista e o álbum à Apple e ao MusicBrainz. Precisa de rede; depois fica guardado no telemóvel.</p>`;
   const L=lados(v.faixas);
   const pes=(v.pessoas||[]);
-  return L.map(s=>`<p class="lado">Lado ${esc(s.lado)} · ${fmtTempo(s.ms)}${s.aprox?' <span class="small">(divisão aproximada)</span>':''}</p><ol class="fx">${s.faixas.map(f=>`<li><span>${esc(f.t)}</span><small>${f.ms?fmtTempo(f.ms):''}</small>${f.prev?`<button class="pv" data-prev="${esc(f.prev)}" aria-pressed="false" aria-label="Ouvir 30 segundos de ${esc(f.t)}">▶</button>`:''}</li>`).join('')}</ol>`).join('')
+  return L.map(s=>`<p class="lado">Lado ${esc(s.lado)} · ${fmtTempo(s.ms)}${s.aprox?' <span class="small">(divisão aproximada)</span>':''}</p><ol class="fx">${s.faixas.map(f=>`<li><button class="fn" aria-expanded="false" aria-label="${esc(f.t)}: abrir no Spotify, YouTube ou Apple Music">${esc(f.t)}</button><small>${f.ms?fmtTempo(f.ms):''}</small>${f.prev?`<button class="pv" data-prev="${esc(f.prev)}" aria-pressed="false" aria-label="Ouvir 30 segundos de ${esc(f.t)}">▶</button>`:''}<div class="fl" hidden>${linksFaixa(v,f).map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener">${l.nome}</a>`).join('')}</div></li>`).join('')}</ol>`).join('')
+    +`<p class="small">Toca no nome de uma música para a abrir no Spotify, YouTube ou Apple Music.</p>`
     +(pes.length?`<details><summary>Créditos (${pes.length})</summary><ul>${pes.map(p=>`<li><b>${esc(p.nome)}</b> · ${esc(p.papel)}</li>`).join('')}</ul></details>`:'')
     +(v.mbFalhou?`<p class="small">O MusicBrainz não respondeu (costuma estar ocupado): os lados podem ser aproximados e faltam os créditos. <button class="lnk" id="fiRetry">Tentar outra vez</button></p>`:'')
     +`<p class="small">Dados: ${esc(v.fonte||'')}${v.album_fonte?` (${esc(v.album_fonte)})`:''}. <button class="lnk" id="fiOther">Não é este? Experimentar outro</button></p>`;
