@@ -1,4 +1,4 @@
-// Música dos discos: links para streaming, faixas e lados (iTunes + MusicBrainz), sugestão do dia,
+// Música dos discos: links para streaming (do disco e de cada música), faixas e lados (iTunes + MusicBrainz), sugestão do dia,
 // resumo do ano e ligações na estante. Só funções puras: a app faz os pedidos à rede e guarda os dados.
 // Partilhado entre a app e o teste (tools/testar_musica.js). Precisa de norm() de pesquisa.js.
 var _norm=typeof norm!=='undefined'?norm:require('./pesquisa.js').norm;
@@ -22,6 +22,18 @@ function linksStreaming(v){
   ];
 }
 
+// Links de uma música do disco: Spotify e YouTube por pesquisa (artista + música); Apple Music abre a própria música
+// quando a Apple a deu (f.apple), senão também por pesquisa.
+function linksFaixa(v,f){
+  const t=String(f&&f.t||'').trim();if(!t)return [];
+  const q=[v&&v.artista,t].filter(Boolean).join(' ').trim(),e=encodeURIComponent(q);
+  return [
+    {id:'spotify',nome:'Spotify',url:`https://open.spotify.com/search/${e}`},
+    {id:'youtube',nome:'YouTube',url:`https://www.youtube.com/results?search_query=${e}`},
+    {id:'apple',nome:'Apple Music',url:f.apple||`https://music.apple.com/pt/search?term=${e}`},
+  ];
+}
+
 // Tira "(Remastered)", "[Deluxe Edition]", "- 2019 Mix" para comparar nomes de álbuns.
 const limpaAlbum=s=>_norm(String(s||'').replace(/\s*[\(\[][^\)\]]*[\)\]]\s*/g,' ').replace(/\s+-\s+.*$/,''));
 function parecido(a,b){a=limpaAlbum(a);b=limpaAlbum(b);if(!a||!b)return 0;if(a===b)return 3;if(a.includes(b)||b.includes(a))return 2;
@@ -39,7 +51,7 @@ function escolherItunes(results,artista,album){
 // Lookup do iTunes (entity=song) -> faixas.
 function faixasItunes(results){
   return (results||[]).filter(r=>r.wrapperType==='track'&&r.kind!=='music-video').sort((a,b)=>(a.discNumber-b.discNumber)||(a.trackNumber-b.trackNumber))
-    .map(r=>({t:r.trackName,ms:r.trackTimeMillis||0,d:r.discNumber||1,prev:r.previewUrl||''}));
+    .map(r=>({t:r.trackName,ms:r.trackTimeMillis||0,d:r.discNumber||1,prev:r.previewUrl||'',apple:r.trackViewUrl||''}));
 }
 
 // Release do MusicBrainz (inc=recordings+artist-credits+artist-rels+recording-level-rels) -> faixas com lado e pessoas.
@@ -63,7 +75,7 @@ function juntarFaixas(mb,it){
   if(!mb||!mb.length)return it||[];
   const pool=(it||[]).map(f=>({k:_norm(f.t).replace(/ remaster.*| \d{4} mix.*/,''),f}));
   return mb.map(f=>{const k=_norm(f.t);const m=pool.find(x=>x.k===k)||pool.find(x=>x.k.startsWith(k)||k.startsWith(x.k));
-    const o={...f};if(m&&m.f.prev)o.prev=m.f.prev;if(!o.ms&&m)o.ms=m.f.ms;return o});
+    const o={...f};if(m&&m.f.prev)o.prev=m.f.prev;if(m&&m.f.apple)o.apple=m.f.apple;if(!o.ms&&m)o.ms=m.f.ms;return o});
 }
 
 // Faixas -> lados do disco. Com letras do MusicBrainz (A1, B1...) usa-as; sem elas, divide cada disco a meio da duração.
@@ -132,4 +144,4 @@ function ligacoes(items){
     .map(x=>({nome:x.nome,discos:x.discos,papeis:[...x.papeis]}));
 }
 
-if(typeof module!=='undefined')module.exports={fmtTempo,duracao,linksStreaming,escolherItunes,faixasItunes,dadosMB,juntarFaixas,lados,ouviNoDia,ultima,sugerir,resumo,ligacoes,limpaAlbum};
+if(typeof module!=='undefined')module.exports={fmtTempo,duracao,linksStreaming,linksFaixa,escolherItunes,faixasItunes,dadosMB,juntarFaixas,lados,ouviNoDia,ultima,sugerir,resumo,ligacoes,limpaAlbum};
