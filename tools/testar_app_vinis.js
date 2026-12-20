@@ -2,11 +2,13 @@
 // Cobre: ficha, faixas e lados, amostras, Ouvi hoje, memórias, modo a tocar, separador Ouvir, ligações,
 // desejos, MusicBrainz ocupado, cópia de segurança e CSV, Verificar, sem rede, modo escuro e capas diferentes na mesma mesa.
 // Como se corre (raiz do repo): python3 -m http.server 8765  e noutro terminal  node tools/testar_app_vinis.js
+// Versão de testes: VINIS_BASE=http://localhost:8765/t-q7m2xk9vbe/ node tools/testar_app_vinis.js
 // Precisa de: npm i playwright (ou o Playwright já instalado). Capturas e ficheiros ficam em ~/vinis-teste.
 const os=require('os'),path=require('path');
 const DIR=path.join(os.homedir(),'vinis-teste');require('fs').mkdirSync(DIR,{recursive:true});process.chdir(DIR);
 const {chromium,devices}=require('playwright');const fs=require('fs');
-const BASE='http://localhost:8765/v-oljj43beuj/';
+const BASE=process.env.VINIS_BASE||'http://localhost:8765/v-oljj43beuj/'; // versão de testes: VINIS_BASE=http://localhost:8765/t-q7m2xk9vbe/
+const DBN=BASE.includes('/t-')?'teste-vinis':'vinis'; // a versão de testes tem base de dados própria
 let falhas=0;const ok=(c,t)=>{console.log((c?'ok     ':'FALHOU ')+t);if(!c)falhas++};
 const net={itunes:0,mb:0,bodies:[],down:false};
 const T=(n,ms,prev)=>({n,ms,prev});
@@ -157,7 +159,7 @@ const cj=JSON.parse(fs.readFileSync('copia.json','utf8'));const ab=cj.discos.fin
 ok(ab.faixas.length===4&&ab.ouvi.length===1&&ab.oferta==='A minha irmã'&&ab.fotoMem.startsWith('data:image/jpeg')&&ab.pessoas.length,'cópia leva faixas, audições, memórias e foto');
 const [dl2]=await Promise.all([pg.waitForEvent('download'),pg.click('#csv')]);await dl2.saveAs('lista.csv');const csv=fs.readFileSync('lista.csv','utf8');
 ok(/Vezes ouvido/.test(csv)&&/A minha irmã/.test(csv)&&/"Rock"/.test(csv),'CSV com as colunas novas');
-await pg.evaluate(()=>new Promise(r=>{const q=indexedDB.open('vinis');q.onsuccess=()=>{const t=q.result.transaction('discos','readwrite');t.objectStore('discos').clear();t.oncomplete=r}}));
+await pg.evaluate(n=>new Promise(r=>{const q=indexedDB.open(n);q.onsuccess=()=>{const t=q.result.transaction('discos','readwrite');t.objectStore('discos').clear();t.oncomplete=r}}),DBN);
 await pg.reload();await pg.waitForTimeout(500);await pg.click('#tCol');ok(await pg.$eval('#cnt',e=>e.textContent)==='0','coleção apagada para testar reposição');
 await pg.setInputFiles('#imp','copia.json');await pg.waitForTimeout(800);
 await pg.click('#list .item >> text=Abbey Road');const fc2=await pg.$eval('#fichaC',e=>e.innerText);
@@ -193,8 +195,8 @@ await pg.waitForFunction(()=>/reconhecimento/.test(document.getElementById('fCap
 await pg.fill('#fA','Teste');await pg.fill('#fB','Na mesa');await pg.click('#form button[type=submit]');await pg.waitForTimeout(300);
 const verif=async f=>{await pg.click('#tChk');await pg.evaluate(()=>document.getElementById('res').innerHTML='');await pg.setInputFiles('#cam',f);await pg.waitForSelector('#res .res',{timeout:60000});return pg.$eval('#res',e=>e.innerText)};
 for(const antigo of [false,true]){
-  if(antigo){await pg.evaluate(()=>new Promise(r=>{const q=indexedDB.open('vinis');q.onsuccess=()=>{const t=q.result.transaction('discos','readwrite'),st=t.objectStore('discos');
-    st.getAll().onsuccess=e=>{for(const v of e.target.result)if(v.album==='Na mesa'){delete v.feat.w;delete v.feat.h;st.put(v)}};t.oncomplete=r}}));await pg.reload();await pg.waitForSelector('#tChk')}
+  if(antigo){await pg.evaluate(n=>new Promise(r=>{const q=indexedDB.open(n);q.onsuccess=()=>{const t=q.result.transaction('discos','readwrite'),st=t.objectStore('discos');
+    st.getAll().onsuccess=e=>{for(const v of e.target.result)if(v.album==='Na mesa'){delete v.feat.w;delete v.feat.h;st.put(v)}};t.oncomplete=r}}),DBN);await pg.reload();await pg.waitForSelector('#tChk')}
   const q=antigo?' (foto guardada antes desta versão)':'';
   const r1=await verif('mesa1.jpg');ok(!/Já tem/.test(r1)&&!/Na mesa/.test(r1),'mesma mesa, capa diferente: não diz "Já tem" nem sugere o outro'+q+' ['+r1.split('\n')[0]+']');
   const r2=await verif('mesa2.jpg');ok(/Já tem/.test(r2)&&/Na mesa/.test(r2),'mesma mesa, a mesma capa outra vez: "Já tem"'+q);
