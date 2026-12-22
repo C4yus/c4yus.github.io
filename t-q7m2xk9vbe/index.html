@@ -27,6 +27,8 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
 button{cursor:pointer}:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
 .wrap{max-width:640px;margin:0 auto;padding:0 16px}
 .vh{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.bcrow{display:flex;justify-content:center;margin:14px 0 0}.bcbtn{gap:10px}.bcbtn svg{width:22px;height:22px}
+.po{background:var(--card);border-radius:16px;padding:14px;margin:0 0 20px;box-shadow:inset 0 0 0 2px var(--line)}.po .sug{margin-top:0}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 .top{background:var(--cob);color:#fff;padding:calc(18px + env(safe-area-inset-top)) 0 0}
@@ -164,10 +166,12 @@ details ul{margin:4px 0 0;padding-left:20px}details li{margin:4px 0}
 
 <main class="wrap">
 <section class="pane" id="pChk">
+  <div id="po"></div>
   <label class="disc" id="disc" for="cam" aria-label="Fotografar capa"><span class="lab" id="lab">Fotografar capa</span></label>
   <input type="file" id="cam" accept="image/*" class="vh">
   <div class="bar" id="bar" hidden><i id="barI"></i></div>
   <p class="hint" id="hint">Fotografa a capa de frente, a ocupar quase toda a foto.</p>
+  <div class="bcrow"><label class="btn alt bcbtn" for="bcIn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v14M6 5v14M9 5v14M11 5v14M14 5v14M17 5v14M19 5v14M21 5v14" stroke="currentColor" stroke-width="1.6"/></svg>Ler o código de barras</label><input type="file" id="bcIn" accept="image/*" capture="environment" class="vh"></div>
   <label class="quick"><input type="checkbox" id="quick"> Registo rápido: guardar logo os discos novos</label>
   <div class="ou">ou procura pelo nome</div>
   <div class="search"><input id="q2" type="search" placeholder="Artista ou álbum (pode ter erros)" aria-label="Procurar pelo nome na coleção e na lista de desejos" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
@@ -209,6 +213,15 @@ details ul{margin:4px 0 0;padding-left:20px}details li{margin:4px 0}
   <div class="box" style="margin-top:0">
     <h2>O que ponho hoje?</h2>
     <p class="small">Escolhe um disco da coleção, de preferência um que não tocas há muito tempo.</p>
+    <p class="small" style="margin-bottom:0"><b>O que te apetece ouvir?</b></p>
+    <div class="chips" role="group" aria-label="O que te apetece ouvir?">
+      <button class="chip" data-md="" aria-pressed="true">Surpreende-me</button>
+      <button class="chip" data-md="calmo" aria-pressed="false">Calmo</button>
+      <button class="chip" data-md="festa" aria-pressed="false">Festa</button>
+      <button class="chip" data-md="melancolico" aria-pressed="false">Melancólico</button>
+      <button class="chip" data-md="energia" aria-pressed="false">Energia</button>
+    </div>
+    <p class="small" style="margin-bottom:0"><b>Quanto tempo?</b></p>
     <div class="chips" role="group" aria-label="Duração">
       <button class="chip" data-t="" aria-pressed="true">Qualquer</button>
       <button class="chip" data-t="curto" aria-pressed="false">Até 40 min</button>
@@ -236,6 +249,7 @@ details ul{margin:4px 0 0;padding-left:20px}details li{margin:4px 0}
       <label class="f">Ano<input id="fY" inputmode="numeric" autocomplete="off"></label>
       <label class="f">Formato<select id="fF"><option>LP</option><option>LP duplo</option><option>Single 7"</option><option>Maxi 12"</option><option>Caixa</option></select></label>
     </div>
+    <label class="f">Género<input id="fG" list="fGL" autocomplete="off" placeholder="Rock, jazz, fado…"></label><datalist id="fGL"></datalist>
     <label class="f">Notas<textarea id="fN" rows="2" placeholder="Edição, estado do disco…"></textarea></label>
     <fieldset class="mem" id="fMem"><legend>Memórias</legend>
       <label class="f">Quem ofereceu<input id="fO" autocomplete="off"></label>
@@ -359,6 +373,80 @@ function render2(){
   $('list2').innerHTML=rows.map(v=>`<button class="item" data-id="${esc(v.id)}">${capImg(v.capa)}<div><b>${title(v)}</b><span>${v.quero?'':'<em class="tok">Já tem</em> · '}${sub(v)}</span></div></button>`).join('');
 }
 $('q2').oninput=render2;
+
+/* ---------- código de barras: foto do código nas costas da capa ----------
+   Lê com o ZXing guardado na app (o Safari do iPhone não tem leitor) ou com o do browser, se houver.
+   Procura só o número no MusicBrainz e, se não der, na Apple. Sem rede só reconhece códigos já guardados nos discos. */
+let zx=null;
+const loadZx=()=>zx||(zx=new Promise((ok,ko)=>{const s=document.createElement('script');s.src='zxing.min.js';s.onload=()=>ok(window.ZXing);s.onerror=()=>{zx=null;ko(new Error('leitor'))};document.body.appendChild(s)}));
+const soDig=s=>String(s||'').replace(/\D/g,'');
+const codKey=c=>soDig(c).replace(/^0+/,'');   // UPC-A (12) e EAN-13 com 0 à frente são o mesmo disco
+async function lerCodigo(im){
+  const tam=[1600,1000,700];
+  if('BarcodeDetector' in window){try{const d=new BarcodeDetector({formats:['ean_13','upc_a','ean_8','upc_e']});for(const m of tam){const r=await d.detect(scaled(im,m));if(r&&r[0])return soDig(r[0].rawValue)}}catch{}}
+  const Z=await loadZx(),h=new Map();
+  h.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.EAN_13,Z.BarcodeFormat.UPC_A,Z.BarcodeFormat.EAN_8,Z.BarcodeFormat.UPC_E]);h.set(Z.DecodeHintType.TRY_HARDER,true);
+  const rd=new Z.MultiFormatReader();rd.setHints(h);
+  for(const m of tam)for(const rot of [0,90]){
+    let c=scaled(im,m);
+    if(rot){const r=document.createElement('canvas');r.width=c.height;r.height=c.width;const g=r.getContext('2d');g.translate(r.width/2,r.height/2);g.rotate(Math.PI/2);g.drawImage(c,-c.width/2,-c.height/2);c=r}
+    try{return soDig(rd.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(c)))).getText())}catch{}
+  }
+  return '';
+}
+function mbFormato(rel){const fs=(rel.media||[]).map(m=>String(m.format||'')),vin=fs.filter(f=>/vinyl/i.test(f));
+  return fs.some(f=>/7"/.test(f))?'Single 7"':vin.length>=3?'Caixa':vin.length===2?'LP duplo':'LP'}
+// Devolve {info} do disco, ou null se os dois serviços responderam sem o conhecer. Se algum falhou, dá erro (não se diz "não conheço").
+async function procuraCodigo(code){
+  const tenta=[code];if(code.length===12)tenta.push('0'+code);if(code.length===13&&code[0]==='0')tenta.push(code.slice(1));
+  let falha='';
+  try{for(const c of tenta){const rel=((await mbGet('release/?query=barcode:'+c+'&limit=5',{tentativas:3,ms:8000})).releases||[])[0];
+    if(rel&&rel.title)return {artista:(rel['artist-credit']||[]).map(a=>(a.name||(a.artist&&a.artist.name)||'')+(a.joinphrase||'')).join('').trim(),album:rel.title,ano:String(rel.date||'').slice(0,4),formato:mbFormato(rel),genero:''}}}
+  catch(e){falha=e&&e.name==='AbortError'?'o MusicBrainz não respondeu a tempo':String(e&&e.message||e)}
+  try{for(const c of tenta){const r=await fetchT(`https://itunes.apple.com/lookup?upc=${c}&entity=album&country=PT`,8000);if(!r.ok)throw new Error('Apple '+r.status);
+    const x=((await r.json()).results||[]).find(v=>v.collectionName);
+    if(x)return {artista:x.artistName||'',album:x.collectionName,ano:String(x.releaseDate||'').slice(0,4),formato:'LP',genero:x.primaryGenreName||''}}}
+  catch(e){falha=falha||(e&&e.name==='AbortError'?'a Apple não respondeu a tempo':String(e&&e.message||e))}
+  if(falha)throw new Error(falha);
+  return null;
+}
+// O MusicBrainz não dá o género: vem da Apple, para os moods encontrarem o disco.
+async function generoApple(a,b){try{const r=await fetchT(`https://itunes.apple.com/search?term=${encodeURIComponent((a+' '+b).trim())}&entity=album&limit=25&country=PT`,6000);
+  const x=escolherItunes((await r.json()).results,a,b)[0];return x&&x.primaryGenreName||''}catch{return ''}}
+let pendCod='',codN=0;
+function resCodigo(html){$('list2').innerHTML='';$('q2').value='';$('res').innerHTML=html;$('res').scrollIntoView({block:'nearest'})}
+const codBtns='<div class="row"><button class="btn pk" id="bcHave">Comprei, acrescentar</button><button class="btn alt" id="bcWant">Pôr na lista de desejos</button></div>';
+function codNovo(code,info){
+  const gen=!info?Promise.resolve(''):info.genero?Promise.resolve(info.genero):generoApple(info.artista,info.album);   // começa já, enquanto se lê a resposta
+  const abre=async quero=>{const g=await Promise.race([gen,sleep(4000).then(()=>'')]);openForm(null,{...(info||{}),genero:g,quero});pendCod=code};
+  $('bcHave').onclick=()=>abre(false);$('bcWant').onclick=()=>abre(true)}
+function codTem(v,nota){resCodigo(`<div class="res ${v.quero?'want':'yes'}">${v.quero?verd('♥','Está na lista de desejos!'):verd('✓','Já tem este!')}${recHtml(v)}<p class="small">${nota}</p><div class="row"><button class="btn alt" id="bcSee">Ver ficha</button></div></div>`);$('bcSee').onclick=()=>openFicha(items.find(x=>x.id===v.id))}
+const semExtra=s=>norm(String(s||'').replace(/\s*[(\[][^)\]]*(remaster|deluxe|edition|edição|anniversary|vinyl|reissue)[^)\]]*[)\]]/gi,''));
+async function porCodigo(code,n){
+  const v=items.find(x=>x.codigo&&codKey(x.codigo)===codKey(code));
+  if(v){codTem(v,`Código de barras ${code}`);return}
+  resCodigo(`<div class="res"><p class="small" role="status">Código de barras ${code}: a procurar…</p></div>`);
+  let info=null,erro='';
+  try{if(!navigator.onLine)throw new Error('sem rede');info=await procuraCodigo(code)}catch(e){erro=e.message||'erro'}
+  if(n!==codN)return;   // entretanto já se fotografou outra coisa
+  if(!info){resCodigo(`<div class="res no">${verd('?',erro?'Não consegui procurar o código agora':'Não conheço este código de barras')}<p class="small">Código de barras ${code}. Fotografa a capa ou procura pelo nome. Se acrescentares o disco, guardo o código para a próxima vez.</p>${erro?`<p class="small">Detalhe: ${esc(erro)}</p>`:''}${codBtns}</div>`);codNovo(code,null);return}
+  // Só com o mesmo nome é "já tem". Nomes parecidos (volumes de uma série) ficam no "talvez": quem decide é a pessoa.
+  const na=norm(info.artista),nb=semExtra(info.album),dele=nb?items.filter(x=>x.album&&norm(x.artista)===na):[];
+  const igual=dele.find(x=>semExtra(x.album)===nb),quase=dele.filter(x=>{const y=semExtra(x.album);return y&&(y.includes(nb)||nb.includes(y))}).slice(0,3);
+  const dados=`<p class="nm"><b>${esc(info.album)}</b><span>${esc([info.artista,info.ano,info.formato].filter(Boolean).join(' · '))}</span></p>`;
+  const guarda=async x=>{if(!x.codigo){try{await save({...x,codigo:code})}catch{}}};   // da próxima vez reconhece logo pelo código
+  if(igual){await guarda(igual);codTem(igual,`O código é de ${esc(info.artista)} – ${esc(info.album)}. Pode ser uma edição diferente da tua.`);return}
+  if(quase.length){resCodigo(`<div class="res maybe">${verd('?','Talvez já tenha')}<p class="small">O código é deste disco:</p>${dados}<p class="small">Na coleção ou nos desejos há ${quase.length>1?'estes, com nomes parecidos. Toca no certo':'este, com um nome parecido. Se for o mesmo, toca nele'}:</p><div class="list">${quase.map((x,i)=>`<button class="item" data-i="${i}">${capImg(x.capa)}<div><b>${title(x)}</b><span>${sub(x)}</span></div></button>`).join('')}</div><p class="small">Se não for nenhum destes:</p>${codBtns}</div>`);
+    $('res').querySelectorAll('.item').forEach(b=>b.onclick=async()=>{const x=quase[+b.dataset.i];await guarda(x);codTem(x,'Escolhido por ti.')});codNovo(code,info);return}
+  resCodigo(`<div class="res no">${verd('✕','Ainda não tem')}${dados}${codBtns}</div>`);codNovo(code,info);
+}
+$('bcIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;const n=++codN;
+  resCodigo('<div class="res"><p class="small" role="status">A ler o código de barras…</p></div>');
+  let code='';try{code=await lerCodigo(await loadImg(f))}catch{}
+  if(n!==codN)return;
+  if(!code){resCodigo(`<div class="res no">${verd('?','Não consegui ler o código de barras')}<p class="small">Fotografa só o código de barras, de perto, focado, a direito e com boa luz.</p></div>`);return}
+  porCodigo(code,n)};
+
 $('list2').onclick=e=>{const b=e.target.closest('.item');if(b)openFicha(items.find(v=>v.id===b.dataset.id))};
 $('list').onclick=e=>{const b=e.target.closest('.item');if(b)openFicha(items.find(v=>v.id===b.dataset.id))};
 $('add').onclick=()=>openForm(null,{quero:view==='quero'});
@@ -366,8 +454,9 @@ $('add').onclick=()=>openForm(null,{quero:view==='quero'});
 /* ---------- formulário ---------- */
 function setFormPic(){const has=pend&&pend.capa;$('fCap').innerHTML=has?capImg(pend.capa)+`<span class="small">${pend.feat?'Foto pronta para o reconhecimento':'Foto sem reconhecimento'}</span>`:'';
   $('fPicL').textContent=has?'Trocar foto':'Tirar foto da capa';$('fPicNote').textContent=has?'':'Sem foto, este disco não é reconhecido quando o fotografares.'}
-function openForm(v,pre){editId=v?v.id:null;const d=v||pre||{};pend=v?{capa:v.capa,feat:v.feat}:(pre&&pre.capa?{capa:pre.capa,feat:pre.feat}:null);
-  $('fT').textContent=v?'Editar disco':'Novo disco';$('fA').value=d.artista||'';$('fB').value=d.album||'';$('fY').value=d.ano||'';$('fF').value=d.formato||'LP';$('fN').value=d.notas||'';$('fS').value=d.quero?'1':'';
+function openForm(v,pre){pendCod='';editId=v?v.id:null;const d=v||pre||{};pend=v?{capa:v.capa,feat:v.feat}:(pre&&pre.capa?{capa:pre.capa,feat:pre.feat}:null);
+  $('fT').textContent=v?'Editar disco':'Novo disco';$('fA').value=d.artista||'';$('fB').value=d.album||'';$('fY').value=d.ano||'';$('fF').value=d.formato||'LP';$('fN').value=d.notas||'';$('fS').value=d.quero?'1':'';$('fG').value=d.genero||'';
+  $('fGL').innerHTML=[...new Set(items.map(x=>x.genero).filter(Boolean))].sort().map(g=>`<option value="${esc(g)}">`).join('');
   $('fO').value=d.oferta||'';$('fW').value=d.onde||'';$('fM').value=d.memoria||'';pendMem=d.fotoMem||'';setMemPic();
   setFormPic();$('fD').hidden=!v;$('sheet').hidden=false;$('form').scrollTop=0}
 let pendMem='';
@@ -383,7 +472,8 @@ async function save(rec){await dbPut(rec);const i=items.findIndex(v=>v.id===rec.
   if(fichaId===rec.id&&!$('ficha').hidden)renderFicha();if(!$('pOuv').hidden)renderOuvir()}
 $('form').onsubmit=async e=>{e.preventDefault();
   const old=editId?items.find(v=>v.id===editId):null;
-  const rec={...(old||{}),id:editId||newId(),artista:$('fA').value.trim(),album:$('fB').value.trim(),ano:$('fY').value.trim(),formato:$('fF').value,notas:$('fN').value.trim(),quero:$('fS').value==='1',capa:pend?pend.capa:'',feat:pend?pend.feat:null,criado:old?.criado||Date.now(),oferta:$('fO').value.trim(),onde:$('fW').value.trim(),memoria:$('fM').value.trim(),fotoMem:pendMem||''};
+  const rec={...(old||{}),id:editId||newId(),artista:$('fA').value.trim(),album:$('fB').value.trim(),ano:$('fY').value.trim(),formato:$('fF').value,notas:$('fN').value.trim(),genero:$('fG').value.trim(),quero:$('fS').value==='1',capa:pend?pend.capa:'',feat:pend?pend.feat:null,criado:old?.criado||Date.now(),oferta:$('fO').value.trim(),onde:$('fW').value.trim(),memoria:$('fM').value.trim(),fotoMem:pendMem||''};
+  if(!editId&&pendCod)rec.codigo=pendCod;
   if(!editId&&(rec.artista||rec.album)){const dup=items.find(v=>norm(v.artista)===norm(rec.artista)&&norm(v.album)===norm(rec.album));if(dup){toast(dup.quero?'Esse disco já está na lista de desejos':'Esse disco já está na coleção');openForm(dup);return}}
   try{await save(rec);$('sheet').hidden=true;toast(editId?'Alterações guardadas':rec.quero?'Acrescentado à lista de desejos':'Disco acrescentado');if(!editId){$('res').innerHTML='';$('q2').value='';$('list2').innerHTML=''}}catch{toast('Não foi possível guardar')}};
 $('fD').onclick=async()=>{const v=items.find(x=>x.id===editId);if(!v)return;
@@ -407,7 +497,7 @@ function showMatch(ph,top,o={}){
   showRes('yes',`${verd('✓','Já tem este!')}${cmp(ph,top)}${nome(top)}${note}${notas}${others.length?`<p class="small">Parecido também com:</p>${others.map(recHtml).join('')}<p class="small">Se for uma edição diferente, acrescenta-a.</p>`:''}<div class="row"><button class="btn alt" id="see">Ver ficha</button><button class="btn alt" id="addAny">Não é este, acrescentar</button></div><p class="small">Volumes da mesma série podem ter capas quase iguais: confirma pela foto.</p>`);
   $('see').onclick=()=>openFicha(top);$('addAny').onclick=()=>openForm(null,ph);
 }
-$('cam').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;
+$('cam').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;codN++;
   $('res').innerHTML='';$('q2').value='';$('list2').innerHTML='';busy(true,'A preparar…');
   try{
     const ph=await readPhoto(file);
@@ -568,11 +658,11 @@ $('imp').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)re
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 async function fetchT(url,ms){const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms||15000);try{return await fetch(url,{signal:ac.signal})}finally{clearTimeout(t)}}
 let mbLast=0;   // o MusicBrainz pede no máximo 1 pedido por segundo
-async function mbGet(path){
+async function mbGet(path,o={}){
   for(let k=0;;k++){const w=mbLast+1100-Date.now();if(w>0)await sleep(w);mbLast=Date.now();
-    const r=await fetchT('https://musicbrainz.org/ws/2/'+path+(path.includes('?')?'&':'?')+'fmt=json');
+    const r=await fetchT('https://musicbrainz.org/ws/2/'+path+(path.includes('?')?'&':'?')+'fmt=json',o.ms);
     if(r.ok)return r.json();
-    if((r.status===503||r.status===429)&&k<3){await sleep(2000*(k+1));continue}   // ocupado: espera e repete
+    if((r.status===503||r.status===429)&&k<(o.tentativas||4)-1){await sleep(2000*(k+1));continue}   // ocupado: espera e repete
     throw new Error('MusicBrainz '+r.status)}}
 const qmb=s=>String(s||'').replace(/["\\]/g,' ').trim();
 const cands={};   // candidatos por disco, para "Não é este? Experimentar outro"
@@ -675,12 +765,38 @@ function pedirNota(id,t){const box=$('fiNota');if(!box||fichaId!==id)return;
   $('fiNotaOk').onclick=async()=>{const nota=$('fiNotaIn').value.trim();const cur=items.find(x=>x.id===id);if(!cur)return;
     if(nota)await save({...cur,ouvi:ouvidas(cur).map(o=>o.t===t?{...o,nota}:o)});box.innerHTML='';if(nota)toast('Nota guardada')}}
 
+/* ---------- moods e "tirar o pó" ----------
+   Ficam aqui, e não no musica.js, para a página nova nunca depender de um ficheiro antigo ainda na cache do telemóvel. */
+// Cada mood aceita certos géneros. O género vem da Apple (em inglês ou português) ou escreve-se na ficha.
+const MOODS={
+  calmo:/jazz|cl[aá]ssic|folk|ambient|new ?age|bossa|easy listening|lounge|soul|singer|songwriter|cantautor|ac[uú]stic|acoustic|piano|chill|world|mundo/i,
+  festa:/pop|dance|disco|funk|hip.?hop|rap|latin|reggae|ele[ct]*r[oó]|house|techno|r&b|soul|samba|salsa|kizomba|afro/i,
+  melancolico:/blues|singer|songwriter|cantautor|indie|alternativ|fado|soul|cl[aá]ssic|chanson|shoegaze|folk|balad|ballad/i,
+  energia:/rock|metal|punk|grunge|hard|ele[ct]*r[oó]|hip.?hop|rap|drum|garage|ska|techno/i};
+const moodBate=(g,m)=>!m||!!(g&&MOODS[m]&&MOODS[m].test(g));
+// Um disco que não ouve há 90+ dias, ou nunca ouvido e na coleção há 30+ dias. Escolhe entre os 5 mais esquecidos, um por dia.
+function paraTirarPo(agora){
+  const c=items.filter(v=>!v.quero&&(v.artista||v.album||v.capa)).map(v=>{const u=ultima(v);return {v,u,dias:Math.floor((agora-(u||v.criado||agora))/864e5)}})
+    .filter(x=>x.dias>=(x.u?90:30)).sort((a,b)=>b.dias-a.dias).slice(0,5);
+  return c.length?c[Math.floor(agora/864e5)%c.length]:null}
+// No máximo uma vez por dia, no topo do Verificar, sem notificações.
+function po(){
+  const hoje=new Date().toDateString();try{if(localStorage.getItem('teste-vinis-po')===hoje)return}catch{}
+  const x=paraTirarPo(Date.now());if(!x)return;const v=x.v,m=Math.max(1,Math.round(x.dias/30)),ms=`${m} ${m===1?'mês':'meses'}`,el=$('po');
+  el.innerHTML=`<div class="po" role="status"><div class="sug">${capImg(v.capa)}<div><b>${title(v)}</b><span class="small">${esc(v.artista||'')}</span><p class="small">${x.u?`Já não ouves este disco há ${ms}.`:`Este disco está na coleção há ${ms} e ainda não registaste nenhuma audição.`} Não lhe queres tirar o pó?</p></div></div><div class="row"><button class="btn pk" id="poPlay">Pôr a tocar</button><button class="btn alt" id="poSee">Ver ficha</button><button class="btn alt" id="poNo">Hoje não</button></div></div>`;
+  try{localStorage.setItem('teste-vinis-po',hoje)}catch{}
+  const cur=()=>items.find(y=>y.id===v.id);
+  $('poPlay').onclick=()=>{el.innerHTML='';if(cur())openPlay(cur())};$('poSee').onclick=()=>openFicha(cur());$('poNo').onclick=()=>{el.innerHTML=''}}
+
 /* ---------- separador Ouvir: o que ponho hoje, resumo do ano, ligações ---------- */
-let sgTempo='',sgUlt=null;
-document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{sgTempo=c.dataset.t;document.querySelectorAll('.chip').forEach(x=>x.setAttribute('aria-pressed',x===c))});
+let sgTempo='',sgMood='',sgUlt=null;
+const chips=(sel,fn)=>document.querySelectorAll(sel).forEach(c=>c.onclick=()=>{document.querySelectorAll(sel).forEach(x=>x.setAttribute('aria-pressed',x===c));fn(c)});
+chips('.chip[data-t]',c=>{sgTempo=c.dataset.t});
+chips('.chip[data-md]',c=>{sgMood=c.dataset.md;mostraSug(false)});   // escolher o mood já sugere um disco
 function mostraSug(outro){
-  const s=sugerir(items,{tempo:sgTempo,genero:$('sgG').value},Date.now(),Math.random,outro?sgUlt:null);
-  if(!s){const tem=items.filter(v=>!v.quero).length;$('sgRes').innerHTML=`<p class="small" role="status">${!tem?'Ainda não há discos na coleção.':sgTempo?'Nenhum disco com essa duração. Só entram discos com a lista de faixas (procura-a na ficha do disco ou em baixo).':'Nenhum disco com esse género.'}</p>`;return}
+  const doMood=items.filter(v=>moodBate(v.genero,sgMood));
+  const s=sugerir(doMood,{tempo:sgTempo,genero:$('sgG').value},Date.now(),Math.random,outro?sgUlt:null);
+  if(!s){const tem=items.filter(v=>!v.quero).length;$('sgRes').innerHTML=`<p class="small" role="status">${!tem?'Ainda não há discos na coleção.':sgMood&&!doMood.some(v=>!v.quero)?'Ainda não há discos para este mood. Escolho pelo género: procura as faixas na ficha do disco (ou em baixo, para todos), ou escreve o género em Editar.':sgMood&&(sgTempo||$('sgG').value)?'Nenhum disco com tudo isto ao mesmo tempo. Tira a duração ou o género.':sgTempo?'Nenhum disco com essa duração. Só entram discos com a lista de faixas (procura-a na ficha do disco ou em baixo).':'Nenhum disco com esse género.'}</p>`;return}
   const v=s.disco;sgUlt=v.id;
   $('sgRes').innerHTML=`<div class="sug" role="status">${capImg(v.capa)}<div><b>${title(v)}</b><span class="small">${esc(v.artista||'')}${duracao(v)?' · '+fmtTempo(duracao(v)):''}</span><p class="small">${esc(s.motivo)}</p></div></div><div class="row"><button class="btn pk" id="sgPlay">Pôr a tocar</button><button class="btn alt" id="sgOther">Outro</button><button class="btn alt" id="sgSee">Ver ficha</button></div>`;
   $('sgPlay').onclick=()=>openPlay(v);$('sgOther').onclick=()=>mostraSug(true);$('sgSee').onclick=()=>openFicha(v);
@@ -758,7 +874,7 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;
   if(!$('sheet').hidden)$('sheet').hidden=true;else if(!$('play').hidden)closePlay();else if(!$('ficha').hidden)closeFicha()});
 
-reload();
+reload().then(po);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>

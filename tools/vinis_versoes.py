@@ -19,7 +19,7 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CASA = os.path.join(RAIZ, "v-oljj43beuj")
 TESTE = os.path.join(RAIZ, "t-q7m2xk9vbe")
 TEXTO = (".html", ".js", ".webmanifest")
-GRANDES = ("opencv.js", "heic2any.min.js")  # bibliotecas de fora: copiadas tal e qual
+GRANDES = ("opencv.js", "heic2any.min.js", "zxing.min.js")  # bibliotecas de fora: copiadas tal e qual
 
 # (como está na Casa, como fica nos Testes)
 TROCAS = [
@@ -28,6 +28,7 @@ TROCAS = [
     ("'vinis-gemini'", "'teste-vinis-gemini'"),
     ("'vinis-rapido'", "'teste-vinis-rapido'"),
     ("'vinis-copia'", "'teste-vinis-copia'"),
+    ("'vinis-po'", "'teste-vinis-po'"),
     ("const CACHE = 'vinis-v", "const CACHE = 'teste-vinis-v"),
     ("<title>Os meus vinis</title>", "<title>Vinis (testes)</title>"),
     ("<h1>Os meus vinis</h1>", "<h1>Os meus vinis <small style=\"font-size:.5em;background:#8a3b12;color:#fff;padding:2px 8px;border-radius:8px;vertical-align:middle\">TESTES</small></h1>"),
@@ -73,7 +74,7 @@ def verificar():
             erros.append(f"{os.path.basename(pasta)}: falta .nao-indexar (endereço secreto)")
     t = open(os.path.join(TESTE, "index.html"), encoding="utf-8").read()
     s = open(os.path.join(TESTE, "sw.js"), encoding="utf-8").read()
-    for proibido in ["indexedDB.open('vinis',", "'vinis-gemini'", "'vinis-copia'", "'vinis-rapido'"]:
+    for proibido in ["indexedDB.open('vinis',", "'vinis-gemini'", "'vinis-copia'", "'vinis-rapido'", "'vinis-po'"]:
         if proibido in t:
             erros.append(f"Testes usa dados da Casa: {proibido}")
     if "'teste-vinis-v" not in s:
