@@ -22,6 +22,7 @@ Usar só em **modo polish** (o site tem marca própria): corrigir o que a audito
 | `tools/testar_app_vinis.js` | teste completo da app dos vinis num iPhone simulado (Playwright), com a Apple e o MusicBrainz simulados, sem rede e modo escuro; capturas em `~/vinis-teste` | `python3 -m http.server 8765` na raiz e `node tools/testar_app_vinis.js`; termina com TUDO OK. Correr antes de publicar mudanças na app |
 | `tools/vinis_versoes.py` | versões da app dos vinis: Casa (`v-oljj43beuj/`, a da mulher do Cayus) e Testes (`t-q7m2xk9vbe/`), com base de dados, chaves e cache separadas | `python3 tools/vinis_versoes.py teste` (Casa -> Testes), `promover` (Testes -> Casa, só com o sim do Cayus; exige subir a cache), `verificar` |
 | `tools/testar_versoes_vinis.js` | confirma num iPhone simulado que a versão de Testes nunca mexe nos discos, na chave do Gemini nem na cache da de Casa | `python3 -m http.server 8765` na raiz e `node tools/testar_versoes_vinis.js`; termina com TUDO OK |
+| `tools/testar_atualizacao_vinis.js` | prova que atualizar a app de Casa não perde discos: cria discos com a versão que está no ar, troca pela de Testes promovida e compara campo a campo, também sem rede a meio da atualização | `node tools/testar_atualizacao_vinis.js` (raiz do repo; TUDO OK). Correr sempre antes de `promover` |
 | `tools/verificar_site.py` | verifica estrutura, SEO, acessibilidade, links, Amazon, sitemap, contraste, CSS, livros == build | `python3 -I tools/verificar_site.py` (sai com 1 se houver ERRO) |
 
 ## Novo livro
@@ -44,4 +45,5 @@ Usar só em **modo polish** (o site tem marca própria): corrigir o que a audito
 - Arte e nome StarNet não se reutilizam. Imagens pesadas e chaves nunca vão para o repositório.
 - Não editar o repositório privado `cayus-projetos` a partir daqui.
 - App dos vinis (regra do Cayus, 20/12/2026): tudo o que é novo entra primeiro na versão de Testes (`t-q7m2xk9vbe/`), testa-se lá (`VINIS_BASE=http://localhost:8765/t-q7m2xk9vbe/ node tools/testar_app_vinis.js`) e só passa para a de Casa com `tools/vinis_versoes.py promover` depois do sim dele. A versão de Casa nunca pede login nem pagamento. A versão comercial (The Vinyl Collectors, com login) vive noutro repositório.
+- App dos vinis, código novo que a página precisa ao abrir: pôr no `index.html`, ou carregar só quando se usa (como `zxing.min.js`). A página vem da rede mas os outros `.js` vêm da cache antiga na 1.ª abertura depois de uma atualização.
 - Skills e plugins: nenhum pode enviar dados para fora (regra do João, 22 nov 2026). Se for bom mas enviar, escrever uma versão nossa só local; na dúvida, escrever sempre a nossa. Ver skill `regras-skills-cayus` e `.claude/LISTA-SKILLS.md`.
